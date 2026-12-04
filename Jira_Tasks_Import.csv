@@ -1,0 +1,35 @@
+Issue Type,Summary,Description,Assignee,Sprint,Priority,Labels,Status
+Task,"Create GitHub repo, add instructor as collaborator, branch rules",Repo + README + .gitignore; every member pushes daily,Eeman Gulraiz,Sprint 1,High,Setup,Done
+Task,"Create Jira board, epics and sprints; add instructor",Board for all project tasks,Warisha Abid,Sprint 1,High,Setup,Done
+Task,Finalize database design (ERD) from Deliverable 2,10 entities + Identity tables,Iman Khan,Sprint 1,High,Setup,Done
+Task,"Base UI layout: navbar, sidebar, Bootstrap theme",Shared layout used by all pages,Zoha Saleem,Sprint 1,Medium,Setup,Done
+Task,"ASP.NET Core 8 project, SQL Server connection, ApplicationDbContext",EF Core + LocalDB connection string,Eeman Gulraiz,Sprint 2,Highest,Setup,Done
+Task,Entity classes + relationships (Fluent API) + seed data,Cascade/restrict rules from D2 Table 23,Iman Khan,Sprint 2,Highest,Setup,Done
+Task,"Identity setup: User/Admin roles, admin seed",ASP.NET Core Identity,Eeman Gulraiz,Sprint 2,Highest,Auth,Done
+Task,Register / Login / Logout API,FR-01..FR-03,Eeman Gulraiz,Sprint 2,Highest,Auth,Done
+Task,Profile view/update + change password,FR-04,Eeman Gulraiz,Sprint 2,Medium,Auth,Done
+Task,Login and Register pages (frontend),Role-based redirect after login,Warisha Abid,Sprint 2,High,Auth,To Do
+Task,Campaign CRUD API with owner check,FR-06..FR-10,Eeman Gulraiz,Sprint 3,Highest,Campaigns,Done
+Task,"Campaign list, create, edit, details pages",Search + filter by status/category,Eeman Gulraiz,Sprint 3,High,Campaigns,To Do
+Task,Campaign Variants CRUD API,"FR-11, FR-12",Iman Khan,Sprint 4,High,Variants-and-Content,Done
+Task,Marketing Contents CRUD API,"FR-13, FR-14",Iman Khan,Sprint 4,High,Variants-and-Content,Done
+Task,Variants and Content pages (frontend),,Iman Khan,Sprint 4,Medium,Variants-and-Content,To Do
+Task,Platforms CRUD API (admin writes),FR-25,Iman Khan,Sprint 4,Medium,Lookups,Done
+Task,Categories CRUD API (admin writes),FR-26,Warisha Abid,Sprint 4,Medium,Lookups,Done
+Task,Visual Ads upload/update/delete API (image files),"FR-15, FR-16; jpg/png/gif/webp, 5 MB",Zoha Saleem,Sprint 5,High,Visual-Ads,Done
+Task,Visual Ad management page with image preview,,Zoha Saleem,Sprint 5,High,Visual-Ads,To Do
+Task,Promotional Messages CRUD API,"FR-20, FR-21; filter by platform",Zoha Saleem,Sprint 5,High,Promotional-Messages,Done
+Task,Promotional Messages page with copy-to-clipboard,,Zoha Saleem,Sprint 5,Medium,Promotional-Messages,To Do
+Task,Locations CRUD API + maps-config endpoint,FR-17..FR-19,Eeman Gulraiz,Sprint 6,High,Locations,Done
+Task,Google Maps picker on Create/Edit Campaign,"Store name, city, lat, lng",Eeman Gulraiz,Sprint 6,High,Locations,To Do
+Task,Reviews CRUD API,"FR-22, FR-23; rating 1-5",Warisha Abid,Sprint 7,Medium,Reviews,Done
+Task,Reviews page (frontend),,Warisha Abid,Sprint 7,Medium,Reviews,To Do
+Task,"Admin Users API: list, create, edit role, delete",FR-24; cannot delete self,Zoha Saleem,Sprint 7,High,Admin,Done
+Task,Admin records summary API,Counts of all tables,Zoha Saleem,Sprint 7,Medium,Admin,Done
+Task,"Admin dashboard pages (users, platforms, categories)",,Zoha Saleem,Sprint 7,High,Admin,To Do
+Task,"Analytics Dashboard API (status, platform, city, category)",FR-27; own data vs admin all,Zoha Saleem,Sprint 7,High,Dashboard,Done
+Task,Dashboard charts (Chart.js) on frontend,,Zoha Saleem,Sprint 7,Medium,Dashboard,To Do
+Task,API testing in Swagger/Postman for all endpoints,Use acceptance criteria from D2,Warisha Abid,Sprint 8,High,Testing,To Do
+Task,Validation and error messages on all forms,,Iman Khan,Sprint 8,Medium,Testing,To Do
+Task,Bug fixing and UI polish,All members,Warisha Abid,Sprint 8,Medium,Testing,To Do
+Task,Final documentation and presentation,,Warisha Abid,Sprint 8,High,Docs,To Do
