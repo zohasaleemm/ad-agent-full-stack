@@ -1,0 +1,418 @@
+@page "/campaigns/{Id:int}"
+@implements IAsyncDisposable
+@inject ApiClient Api
+@inject AuthService Auth
+@inject UiService Ui
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+
+@if (loading)
+{
+    <LoadingSpinner Text="Loading campaign..." />
+}
+else if (campaign == null)
+{
+    <AlertMessage Message="@error" Type="danger" />
+    <div class="text-center text-muted py-5">
+        <i class="bi bi-search fs-1 d-block mb-2"></i>
+        Campaign not found, or you do not have access to it.
+        <div class="mt-3"><a href="campaigns" class="btn btn-outline-primary">Back to campaigns</a></div>
+    </div>
+}
+else
+{
+    <PageHeader Title="@campaign.Name">
+        <button class="btn btn-outline-secondary" @onclick='() => Nav.NavigateTo("/campaigns")'><i class="bi bi-arrow-left"></i> Campaigns</button>
+        <button class="btn btn-outline-primary" @onclick='() => Nav.NavigateTo($"/campaigns/edit/{Id}")'><i class="bi bi-pencil"></i> Edit</button>
+        <button class="btn btn-outline-danger" @onclick="DeleteAsync"><i class="bi bi-trash"></i> Delete</button>
+    </PageHeader>
+
+    <AlertMessage Message="@error" Type="danger" />
+
+    @* Info cards *@
+    <div class="row g-3 mb-3">
+        <div class="col-6 col-md-3">
+            <div class="card shadow-sm h-100"><div class="card-body">
+                <div class="small text-muted">Status</div>
+                <span class="badge fs-6 @CampaignStatuses.BadgeClass(campaign.Status)">@campaign.Status</span>
+            </div></div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="card shadow-sm h-100"><div class="card-body">
+                <div class="small text-muted">Price</div>
+                <div class="fs-5 fw-bold">PKR @campaign.Price.ToString("N0")</div>
+            </div></div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="card shadow-sm h-100"><div class="card-body">
+                <div class="small text-muted">Duration</div>
+                <div class="fw-semibold">@campaign.StartDate.ToString("dd MMM yyyy")</div>
+                <div class="small text-muted">to @campaign.EndDate.ToString("dd MMM yyyy") (@Days days)</div>
+            </div></div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="card shadow-sm h-100"><div class="card-body">
+                <div class="small text-muted">Average rating</div>
+                @if (campaign.Reviews.Count > 0)
+                {
+                    <div class="fs-5 fw-bold text-warning">@AverageRating.ToString("0.0") <i class="bi bi-star-fill"></i></div>
+                    <div class="small text-muted">@campaign.Reviews.Count review(s)</div>
+                }
+                else
+                {
+                    <div class="text-muted">No reviews yet</div>
+                }
+            </div></div>
+        </div>
+    </div>
+
+    <div class="row g-3 mb-3">
+        <div class="col-lg-6">
+            <div class="card shadow-sm h-100">
+                <div class="card-header bg-white fw-semibold"><i class="bi bi-info-circle me-1"></i> Campaign info</div>
+                <div class="card-body">
+                    <dl class="row mb-0">
+                        <dt class="col-sm-4">Product</dt>
+                        <dd class="col-sm-8">@campaign.ProductName</dd>
+                        <dt class="col-sm-4">Category</dt>
+                        <dd class="col-sm-8">@(campaign.Category?.Name ?? "—")</dd>
+                        <dt class="col-sm-4">Target audience</dt>
+                        <dd class="col-sm-8">@(string.IsNullOrWhiteSpace(campaign.TargetAudience) ? "—" : campaign.TargetAudience)</dd>
+                        <dt class="col-sm-4">Goal</dt>
+                        <dd class="col-sm-8">@(string.IsNullOrWhiteSpace(campaign.Goal) ? "—" : campaign.Goal)</dd>
+                        <dt class="col-sm-4">Location</dt>
+                        <dd class="col-sm-8">
+                            @if (campaign.Location != null)
+                            {
+                                <i class="bi bi-geo-alt text-danger"></i> @campaign.Location.Label
+                                <div class="small text-muted">@campaign.Location.Latitude.ToString("0.000000"), @campaign.Location.Longitude.ToString("0.000000")</div>
+                            }
+                            else
+                            {
+                                <span>—</span>
+                            }
+                        </dd>
+                        <dt class="col-sm-4">Created</dt>
+                        <dd class="col-sm-8 mb-0">@campaign.CreatedAt.ToLocalTime().ToString("dd MMM yyyy, h:mm tt")</dd>
+                    </dl>
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-6">
+            <div class="card shadow-sm h-100">
+                <div class="card-header bg-white fw-semibold"><i class="bi bi-map me-1"></i> Map</div>
+                <div class="card-body p-0">
+                    @if (campaign.Location == null)
+                    {
+                        <div class="text-center text-muted py-5">
+                            <i class="bi bi-geo fs-1 d-block mb-2"></i>
+                            No target location. <a href="campaigns/edit/@Id">Add one</a>.
+                        </div>
+                    }
+                    else if (!mapAvailable)
+                    {
+                        <div class="text-center text-muted py-5 px-3">
+                            <i class="bi bi-geo-alt fs-1 d-block mb-2 text-danger"></i>
+                            <div class="fw-semibold">@campaign.Location.Label</div>
+                            <div class="small">@campaign.Location.Latitude.ToString("0.000000"), @campaign.Location.Longitude.ToString("0.000000")</div>
+                            <div class="small mt-2">Google Maps is not available, so the map cannot be shown.</div>
+                        </div>
+                    }
+                    else
+                    {
+                        <div id="@mapId" class="rounded-bottom" style="height: 280px;"></div>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+
+    @* Tabs *@
+    <div class="card shadow-sm">
+        <div class="card-header bg-white">
+            <ul class="nav nav-tabs card-header-tabs">
+                <li class="nav-item">
+                    <button class="nav-link @(tab == "variants" ? "active" : "")" @onclick='() => tab = "variants"'>
+                        <i class="bi bi-diagram-3"></i> Variants <span class="badge bg-secondary">@campaign.Variants.Count</span>
+                    </button>
+                </li>
+                <li class="nav-item">
+                    <button class="nav-link @(tab == "ads" ? "active" : "")" @onclick='() => tab = "ads"'>
+                        <i class="bi bi-image"></i> Visual Ads <span class="badge bg-secondary">@campaign.VisualAds.Count</span>
+                    </button>
+                </li>
+                <li class="nav-item">
+                    <button class="nav-link @(tab == "messages" ? "active" : "")" @onclick='() => tab = "messages"'>
+                        <i class="bi bi-chat-text"></i> Messages <span class="badge bg-secondary">@campaign.PromotionalMessages.Count</span>
+                    </button>
+                </li>
+                <li class="nav-item">
+                    <button class="nav-link @(tab == "reviews" ? "active" : "")" @onclick='() => tab = "reviews"'>
+                        <i class="bi bi-star"></i> Reviews <span class="badge bg-secondary">@campaign.Reviews.Count</span>
+                    </button>
+                </li>
+            </ul>
+        </div>
+        <div class="card-body">
+            @switch (tab)
+            {
+                case "variants":
+                    <div class="d-flex justify-content-end mb-3">
+                        <a class="btn btn-sm btn-primary" href="variants?campaignId=@Id"><i class="bi bi-gear"></i> Manage variants</a>
+                    </div>
+                    @if (campaign.Variants.Count == 0)
+                    {
+                        <div class="text-muted text-center py-4">No variants yet.</div>
+                    }
+                    else
+                    {
+                        @foreach (var v in campaign.Variants)
+                        {
+                            <div class="border rounded p-3 mb-2">
+                                <div class="d-flex justify-content-between">
+                                    <div class="fw-semibold">@v.VariantName</div>
+                                    <span class="badge bg-light text-dark border">@v.Contents.Count content item(s)</span>
+                                </div>
+                                @if (!string.IsNullOrWhiteSpace(v.Description))
+                                {
+                                    <div class="small text-muted">@v.Description</div>
+                                }
+                                @foreach (var ct in v.Contents)
+                                {
+                                    <div class="small mt-2 ps-2 border-start border-3">
+                                        <span class="badge bg-primary me-1">@(ct.Platform?.Name ?? "Platform")</span>
+                                        <strong>@ct.Headline</strong>
+                                        @if (!string.IsNullOrWhiteSpace(ct.Caption))
+                                        {
+                                            <span class="text-muted"> — @ct.Caption</span>
+                                        }
+                                    </div>
+                                }
+                            </div>
+                        }
+                    }
+                    break;
+
+                case "ads":
+                    <div class="d-flex justify-content-end mb-3">
+                        <a class="btn btn-sm btn-primary" href="visual-ads?campaignId=@Id"><i class="bi bi-gear"></i> Manage visual ads</a>
+                    </div>
+                    @if (campaign.VisualAds.Count == 0)
+                    {
+                        <div class="text-muted text-center py-4">No visual ads yet.</div>
+                    }
+                    else
+                    {
+                        <div class="row g-3">
+                            @foreach (var ad in campaign.VisualAds)
+                            {
+                                <div class="col-6 col-md-4 col-lg-3">
+                                    <div class="card h-100">
+                                        <img src="@Api.ImageUrl(ad.FilePath)" class="card-img-top" alt="@ad.Title" style="height: 140px; object-fit: cover;" />
+                                        <div class="card-body p-2">
+                                            <div class="small fw-semibold">@ad.Title</div>
+                                            <div class="small text-muted">@ad.UploadedAt.ToLocalTime().ToString("dd MMM yyyy")</div>
+                                        </div>
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                    }
+                    break;
+
+                case "messages":
+                    <div class="d-flex justify-content-end mb-3">
+                        <a class="btn btn-sm btn-primary" href="messages?campaignId=@Id"><i class="bi bi-gear"></i> Manage messages</a>
+                    </div>
+                    @if (campaign.PromotionalMessages.Count == 0)
+                    {
+                        <div class="text-muted text-center py-4">No promotional messages yet.</div>
+                    }
+                    else
+                    {
+                        @foreach (var m in campaign.PromotionalMessages)
+                        {
+                            <div class="border rounded p-3 mb-2">
+                                <div class="d-flex justify-content-between align-items-start">
+                                    <div class="fw-semibold">@m.Title</div>
+                                    <span class="badge bg-primary">@(m.Platform?.Name ?? "Platform")</span>
+                                </div>
+                                <div class="small mt-1" style="white-space: pre-line;">@m.MessageText</div>
+                                <div class="mt-2">
+                                    <button class="btn btn-sm btn-outline-secondary" @onclick="() => CopyAsync(m.MessageText)"><i class="bi bi-clipboard"></i> Copy</button>
+                                </div>
+                            </div>
+                        }
+                    }
+                    break;
+
+                case "reviews":
+                    <div class="d-flex justify-content-between align-items-center mb-3">
+                        <div>
+                            @if (campaign.Reviews.Count > 0)
+                            {
+                                <span class="fw-semibold">Average: @AverageRating.ToString("0.0")</span>
+                                <span class="text-warning ms-1">@Stars((int)Math.Round(AverageRating))</span>
+                            }
+                        </div>
+                        <a class="btn btn-sm btn-primary" href="reviews?campaignId=@Id"><i class="bi bi-gear"></i> Manage reviews</a>
+                    </div>
+                    @if (campaign.Reviews.Count == 0)
+                    {
+                        <div class="text-muted text-center py-4">No reviews yet.</div>
+                    }
+                    else
+                    {
+                        @foreach (var r in campaign.Reviews.OrderByDescending(r => r.ReviewDate))
+                        {
+                            <div class="border rounded p-3 mb-2">
+                                <div class="d-flex justify-content-between">
+                                    <div class="fw-semibold">@r.ReviewerName</div>
+                                    <span class="text-warning">@Stars(r.Rating)</span>
+                                </div>
+                                @if (!string.IsNullOrWhiteSpace(r.Comment))
+                                {
+                                    <div class="small mt-1">@r.Comment</div>
+                                }
+                                <div class="small text-muted mt-1">@r.ReviewDate.ToLocalTime().ToString("dd MMM yyyy")</div>
+                            </div>
+                        }
+                    }
+                    break;
+            }
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    private CampaignDetailsDto? campaign;
+    private MapsConfig maps = new();
+    private bool mapAvailable;
+    private bool mapNeedsRender;
+    private readonly string mapId = "campaign-map-" + Guid.NewGuid().ToString("N")[..8];
+    private DotNetObjectReference<CampaignDetails>? selfRef;
+    private string tab = "variants";
+    private bool loading = true;
+    private string? error;
+
+    private double AverageRating => campaign?.Reviews.Count > 0 ? campaign.Reviews.Average(r => r.Rating) : 0;
+    private int Days => campaign == null ? 0 : (campaign.EndDate.Date - campaign.StartDate.Date).Days + 1;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (!await Auth.EnsureLoggedInAsync()) return;
+
+        loading = true;
+        error = null;
+        try
+        {
+            campaign = await Api.GetAsync<CampaignDetailsDto>($"api/campaigns/{Id}");
+
+            if (campaign?.Location != null)
+            {
+                try
+                {
+                    maps = await Api.GetAsync<MapsConfig>("api/locations/maps-config") ?? new();
+                }
+                catch (ApiException)
+                {
+                    maps = new();
+                }
+                mapAvailable = maps.HasKey;
+                mapNeedsRender = mapAvailable;
+            }
+        }
+        catch (ApiException ex)
+        {
+            campaign = null;
+            if (ex.StatusCode != 404) error = ex.Message;
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!mapNeedsRender || loading || campaign?.Location == null) return;
+        mapNeedsRender = false;
+
+        selfRef ??= DotNetObjectReference.Create(this);
+        var marker = new MapMarker
+        {
+            Name = campaign.Location.Name,
+            City = campaign.Location.City,
+            Latitude = campaign.Location.Latitude,
+            Longitude = campaign.Location.Longitude
+        };
+
+        bool ok;
+        try
+        {
+            ok = await JS.InvokeAsync<bool>("adMaps.showMarkers", mapId, maps.ApiKey, new[] { marker }, selfRef);
+        }
+        catch (JSException)
+        {
+            ok = false;
+        }
+
+        if (!ok)
+        {
+            mapAvailable = false;
+            StateHasChanged();
+        }
+    }
+
+    [JSInvokable]
+    public async Task OnMapFailed()
+    {
+        mapAvailable = false;
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private static string Stars(int rating) =>
+        new string('★', Math.Clamp(rating, 0, 5)) + new string('☆', 5 - Math.Clamp(rating, 0, 5));
+
+    private async Task CopyAsync(string text)
+    {
+        try
+        {
+            await Ui.CopyAsync(text);
+        }
+        catch (Exception)
+        {
+            error = "Could not copy to the clipboard.";
+        }
+    }
+
+    private async Task DeleteAsync()
+    {
+        if (campaign == null) return;
+        if (!await Ui.ConfirmAsync("Delete campaign",
+                $"Delete \"{campaign.Name}\"? Its variants, contents, visual ads, messages and reviews will also be deleted.")) return;
+
+        try
+        {
+            await Api.DeleteAsync($"api/campaigns/{Id}");
+            Nav.NavigateTo("/campaigns");
+        }
+        catch (ApiException ex)
+        {
+            error = ex.Message;
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("adMaps.dispose", mapId);
+        }
+        catch (JSDisconnectedException) { }
+        catch (JSException) { }
+        selfRef?.Dispose();
+    }
+}
