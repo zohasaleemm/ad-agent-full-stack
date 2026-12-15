@@ -1,0 +1,215 @@
+@page "/campaigns"
+@inject ApiClient Api
+@inject AuthService Auth
+@inject UiService Ui
+@inject NavigationManager Nav
+
+<PageHeader Title="Campaigns">
+    <button class="btn btn-primary" @onclick='() => Nav.NavigateTo("/campaigns/new")'>
+        <i class="bi bi-plus-lg"></i> New Campaign
+    </button>
+</PageHeader>
+
+<AlertMessage Message="@success" Type="success" />
+<AlertMessage Message="@error" Type="danger" />
+
+@* Filters *@
+<div class="card shadow-sm mb-3">
+    <div class="card-body">
+        <div class="row g-2">
+            <div class="col-md-5">
+                <div class="input-group">
+                    <span class="input-group-text bg-white"><i class="bi bi-search"></i></span>
+                    <input class="form-control" placeholder="Search by campaign or product name..."
+                           @bind="search" @bind:event="oninput" @bind:after="LoadAsync" />
+                </div>
+            </div>
+            <div class="col-md-3">
+                <select class="form-select" @bind="status" @bind:after="LoadAsync">
+                    <option value="">All statuses</option>
+                    @foreach (var s in CampaignStatuses.All)
+                    {
+                        <option value="@s">@s</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-3">
+                <select class="form-select" @bind="categoryId" @bind:after="LoadAsync">
+                    <option value="0">All categories</option>
+                    @foreach (var c in categories)
+                    {
+                        <option value="@c.Id">@c.Name</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-1 d-grid">
+                <button class="btn btn-outline-secondary" title="Clear filters" @onclick="ClearFiltersAsync">
+                    <i class="bi bi-x-lg"></i>
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+@if (loading)
+{
+    <LoadingSpinner Text="Loading campaigns..." />
+}
+else if (campaigns.Count == 0)
+{
+    <div class="text-center text-muted py-5">
+        <i class="bi bi-megaphone fs-1 d-block mb-2"></i>
+        @if (HasFilters)
+        {
+            <span>No campaigns match these filters.</span>
+        }
+        else
+        {
+            <span>No campaigns yet. Click <strong>New Campaign</strong> to create your first one.</span>
+        }
+    </div>
+}
+else
+{
+    <div class="card shadow-sm">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th>Campaign</th>
+                        <th>Category</th>
+                        <th>Status</th>
+                        <th>Dates</th>
+                        <th class="text-end">Price</th>
+                        <th>City</th>
+                        <th class="text-center" title="Variants / Visual ads / Reviews">
+                            <i class="bi bi-diagram-3"></i> / <i class="bi bi-image"></i> / <i class="bi bi-star"></i>
+                        </th>
+                        @if (Auth.IsAdmin)
+                        {
+                            <th>Owner</th>
+                        }
+                        <th class="text-end">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var c in campaigns)
+                    {
+                        <tr>
+                            <td>
+                                <a href="campaigns/@c.Id" class="fw-semibold text-decoration-none">@c.Name</a>
+                                <div class="small text-muted">@c.ProductName</div>
+                            </td>
+                            <td>@(c.CategoryName ?? "—")</td>
+                            <td><span class="badge @CampaignStatuses.BadgeClass(c.Status)">@c.Status</span></td>
+                            <td class="small text-nowrap">@c.StartDate.ToString("dd MMM yyyy") – @c.EndDate.ToString("dd MMM yyyy")</td>
+                            <td class="text-end text-nowrap">PKR @c.Price.ToString("N0")</td>
+                            <td>
+                                @if (!string.IsNullOrWhiteSpace(c.City) || !string.IsNullOrWhiteSpace(c.LocationName))
+                                {
+                                    <span title="@c.LocationName"><i class="bi bi-geo-alt text-danger"></i> @(c.City ?? c.LocationName)</span>
+                                }
+                                else
+                                {
+                                    <span class="text-muted">—</span>
+                                }
+                            </td>
+                            <td class="text-center text-nowrap small">
+                                <span class="badge bg-light text-dark border">@c.VariantCount</span>
+                                <span class="badge bg-light text-dark border">@c.VisualAdCount</span>
+                                <span class="badge bg-light text-dark border">@c.ReviewCount</span>
+                            </td>
+                            @if (Auth.IsAdmin)
+                            {
+                                <td class="small">@c.Owner</td>
+                            }
+                            <td class="text-end text-nowrap">
+                                <button class="btn btn-sm btn-outline-secondary me-1" title="View" @onclick='() => Nav.NavigateTo($"/campaigns/{c.Id}")'><i class="bi bi-eye"></i></button>
+                                <button class="btn btn-sm btn-outline-primary me-1" title="Edit" @onclick='() => Nav.NavigateTo($"/campaigns/edit/{c.Id}")'><i class="bi bi-pencil"></i></button>
+                                <button class="btn btn-sm btn-outline-danger" title="Delete" @onclick="() => DeleteAsync(c)"><i class="bi bi-trash"></i></button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+    <div class="small text-muted mt-2">@campaigns.Count campaign(s)</div>
+}
+
+@code {
+    private List<CampaignListItem> campaigns = new();
+    private List<LookupItem> categories = new();
+    private string search = string.Empty;
+    private string status = string.Empty;
+    private int categoryId;
+    private bool loading = true;
+    private string? error;
+    private string? success;
+
+    private bool HasFilters => !string.IsNullOrWhiteSpace(search) || status != "" || categoryId != 0;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!await Auth.EnsureLoggedInAsync()) return;
+
+        try
+        {
+            categories = await Api.GetAsync<List<LookupItem>>("api/categories") ?? new();
+        }
+        catch (ApiException ex)
+        {
+            error = ex.Message;
+        }
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            var query = new List<string>();
+            if (!string.IsNullOrWhiteSpace(search)) query.Add($"search={Uri.EscapeDataString(search.Trim())}");
+            if (!string.IsNullOrEmpty(status)) query.Add($"status={status}");
+            if (categoryId > 0) query.Add($"categoryId={categoryId}");
+
+            var url = "api/campaigns" + (query.Count > 0 ? "?" + string.Join("&", query) : "");
+            campaigns = await Api.GetAsync<List<CampaignListItem>>(url) ?? new();
+        }
+        catch (ApiException ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private async Task ClearFiltersAsync()
+    {
+        search = string.Empty;
+        status = string.Empty;
+        categoryId = 0;
+        await LoadAsync();
+    }
+
+    private async Task DeleteAsync(CampaignListItem c)
+    {
+        if (!await Ui.ConfirmAsync("Delete campaign",
+                $"Delete \"{c.Name}\"? Its variants, contents, visual ads, messages and reviews will also be deleted.")) return;
+
+        success = null;
+        error = null;
+        try
+        {
+            await Api.DeleteAsync($"api/campaigns/{c.Id}");
+            success = $"Campaign \"{c.Name}\" deleted.";
+            await LoadAsync();
+        }
+        catch (ApiException ex)
+        {
+            error = ex.Message;
+        }
+    }
+}
