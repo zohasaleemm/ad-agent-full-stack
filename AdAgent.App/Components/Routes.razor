@@ -1,0 +1,13 @@
+<Router AppAssembly="@typeof(MauiProgram).Assembly">
+    <Found Context="routeData">
+        <RouteView RouteData="@routeData" DefaultLayout="@typeof(Layout.MainLayout)" />
+    </Found>
+    <NotFound>
+        <LayoutView Layout="@typeof(Layout.MainLayout)">
+            <div class="text-center text-muted py-5">
+                <i class="bi bi-signpost-split fs-1 d-block mb-2"></i>
+                This screen does not exist (yet).
+            </div>
+        </LayoutView>
+    </NotFound>
+</Router>

@@ -1,0 +1,15 @@
+@page "/"
+@layout EmptyLayout
+@inject AuthService Auth
+@inject NavigationManager Nav
+
+<div class="text-white">Loading...</div>
+
+@code {
+    protected override async Task OnInitializedAsync()
+    {
+        // EnsureLoggedInAsync already sends logged-out users to /login.
+        if (await Auth.EnsureLoggedInAsync())
+            Nav.NavigateTo(Auth.IsAdmin ? "/admin" : "/dashboard");
+    }
+}

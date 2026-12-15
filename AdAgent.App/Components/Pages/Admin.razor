@@ -1,0 +1,95 @@
+@page "/admin"
+@inject ApiClient Api
+@inject AuthService Auth
+@inject NavigationManager Nav
+
+<PageHeader Title="Admin Panel">
+    <a href="admin/users" class="btn btn-primary"><i class="bi bi-people"></i> Manage users</a>
+</PageHeader>
+
+<AlertMessage Message="@error" Type="danger" />
+
+@if (loading)
+{
+    <LoadingSpinner />
+}
+else if (records != null)
+{
+    <p class="text-muted mt-n2 mb-4">Records stored in the Ad-Agent database across all users.</p>
+
+    <div class="row g-3 mb-4">
+        @foreach (var r in Items)
+        {
+            <div class="col-6 col-md-4 col-xl-3">
+                <a href="@r.Link" class="text-decoration-none text-reset">
+                    <div class="card shadow-sm stat-card h-100">
+                        <div class="card-body d-flex align-items-center gap-3">
+                            <div class="stat-icon" style="background:@r.Color"><i class="bi @r.Icon"></i></div>
+                            <div>
+                                <div class="text-muted small">@r.Label</div>
+                                <div class="fs-4 fw-bold">@r.Count</div>
+                            </div>
+                        </div>
+                    </div>
+                </a>
+            </div>
+        }
+    </div>
+
+    <div class="card shadow-sm">
+        <div class="card-header bg-white fw-semibold">Quick actions</div>
+        <div class="card-body d-flex flex-wrap gap-2">
+            <a href="admin/users" class="btn btn-outline-primary"><i class="bi bi-person-plus"></i> Add or edit users</a>
+            <a href="platforms" class="btn btn-outline-primary"><i class="bi bi-broadcast"></i> Manage platforms</a>
+            <a href="categories" class="btn btn-outline-primary"><i class="bi bi-tags"></i> Manage categories</a>
+            <a href="campaigns" class="btn btn-outline-primary"><i class="bi bi-megaphone"></i> All campaigns</a>
+            <a href="locations" class="btn btn-outline-primary"><i class="bi bi-geo-alt"></i> Locations</a>
+            <a href="dashboard" class="btn btn-outline-primary"><i class="bi bi-bar-chart"></i> Analytics dashboard</a>
+        </div>
+    </div>
+}
+
+@code {
+    private AdminRecords? records;
+    private bool loading = true;
+    private string? error;
+
+    private record RecordItem(string Label, int Count, string Icon, string Color, string Link);
+
+    private IEnumerable<RecordItem> Items => records == null ? Enumerable.Empty<RecordItem>() : new[]
+    {
+        new RecordItem("Users", records.Users, "bi-people", "#6610f2", "admin/users"),
+        new RecordItem("Campaigns", records.Campaigns, "bi-megaphone", "#6f42c1", "campaigns"),
+        new RecordItem("Variants", records.CampaignVariants, "bi-layers", "#0d6efd", "variants"),
+        new RecordItem("Contents", records.Contents, "bi-file-text", "#20c997", "contents"),
+        new RecordItem("Visual ads", records.VisualAds, "bi-image", "#fd7e14", "visual-ads"),
+        new RecordItem("Promotional messages", records.PromotionalMessages, "bi-chat-dots", "#0dcaf0", "messages"),
+        new RecordItem("Reviews", records.Reviews, "bi-star", "#ffc107", "reviews"),
+        new RecordItem("Locations", records.Locations, "bi-geo-alt", "#198754", "locations"),
+        new RecordItem("Platforms", records.Platforms, "bi-broadcast", "#d63384", "platforms"),
+        new RecordItem("Categories", records.Categories, "bi-tags", "#dc3545", "categories")
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!await Auth.EnsureLoggedInAsync()) return;
+        if (!Auth.IsAdmin)
+        {
+            Nav.NavigateTo("/dashboard");
+            return;
+        }
+
+        try
+        {
+            records = await Api.GetAsync<AdminRecords>("api/admin/records");
+        }
+        catch (ApiException ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+}

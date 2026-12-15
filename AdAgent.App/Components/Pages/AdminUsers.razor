@@ -1,0 +1,303 @@
+@page "/admin/users"
+@inject ApiClient Api
+@inject AuthService Auth
+@inject UiService Ui
+@inject NavigationManager Nav
+
+<PageHeader Title="Users">
+    <button class="btn btn-primary" @onclick="OpenAdd"><i class="bi bi-person-plus"></i> Add user</button>
+</PageHeader>
+
+<AlertMessage Message="@success" Type="success" />
+<AlertMessage Message="@error" Type="danger" />
+
+<div class="card shadow-sm mb-3">
+    <div class="card-body">
+        <div class="input-group">
+            <span class="input-group-text bg-white"><i class="bi bi-search"></i></span>
+            <input class="form-control" placeholder="Search by name or email..."
+                   @bind="search" @bind:event="oninput" @bind:after="LoadAsync" />
+        </div>
+    </div>
+</div>
+
+@if (loading)
+{
+    <LoadingSpinner />
+}
+else if (users.Count == 0)
+{
+    <div class="text-center text-muted py-5">
+        <i class="bi bi-people fs-1 d-block mb-2"></i>
+        No users found.
+    </div>
+}
+else
+{
+    <div class="card shadow-sm">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th>Name</th>
+                        <th>Email</th>
+                        <th>Phone</th>
+                        <th>Role</th>
+                        <th class="text-center">Campaigns</th>
+                        <th>Joined</th>
+                        <th class="text-end">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var u in users)
+                    {
+                        var isMe = u.Id == Auth.CurrentUser?.Id;
+                        <tr>
+                            <td class="fw-semibold">
+                                @u.FullName
+                                @if (isMe)
+                                {
+                                    <span class="badge bg-light text-dark border ms-1">You</span>
+                                }
+                            </td>
+                            <td>@u.Email</td>
+                            <td>@(string.IsNullOrWhiteSpace(u.PhoneNumber) ? "—" : u.PhoneNumber)</td>
+                            <td>
+                                @foreach (var role in u.Roles)
+                                {
+                                    <span class="badge @(role == "Admin" ? "bg-danger" : "bg-primary") me-1">@role</span>
+                                }
+                            </td>
+                            <td class="text-center"><span class="badge bg-secondary">@u.CampaignCount</span></td>
+                            <td class="small text-nowrap">@u.CreatedAt.ToString("dd MMM yyyy")</td>
+                            <td class="text-end text-nowrap">
+                                <button class="btn btn-sm btn-outline-primary me-1" title="Edit" @onclick="() => OpenEdit(u)"><i class="bi bi-pencil"></i></button>
+                                @if (!isMe)
+                                {
+                                    <button class="btn btn-sm btn-outline-danger" title="Delete" @onclick="() => DeleteAsync(u)"><i class="bi bi-trash"></i></button>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
+
+@* Add user *@
+<ModalDialog Title="Add user" Show="@showAdd" OnClose="() => showAdd = false">
+    <AlertMessage Message="@formError" Type="danger" />
+    <EditForm Model="addForm" OnValidSubmit="CreateAsync">
+        <DataAnnotationsValidator />
+        <div class="mb-3">
+            <label class="form-label">Full name</label>
+            <InputText class="form-control" @bind-Value="addForm.FullName" />
+            <ValidationMessage For="() => addForm.FullName" />
+        </div>
+        <div class="mb-3">
+            <label class="form-label">Email</label>
+            <InputText class="form-control" @bind-Value="addForm.Email" />
+            <ValidationMessage For="() => addForm.Email" />
+        </div>
+        <div class="mb-3">
+            <label class="form-label">Password</label>
+            <InputText type="password" class="form-control" @bind-Value="addForm.Password" />
+            <ValidationMessage For="() => addForm.Password" />
+            <div class="form-text">Uppercase, lowercase, number and symbol, at least 6 characters.</div>
+        </div>
+        <div class="mb-3">
+            <label class="form-label">Role</label>
+            <InputSelect class="form-select" @bind-Value="addForm.Role">
+                <option value="User">User</option>
+                <option value="Admin">Admin</option>
+            </InputSelect>
+        </div>
+        <div class="d-flex justify-content-end gap-2">
+            <button type="button" class="btn btn-outline-secondary" @onclick="() => showAdd = false">Cancel</button>
+            <button type="submit" class="btn btn-primary" disabled="@saving">@(saving ? "Saving..." : "Create user")</button>
+        </div>
+    </EditForm>
+</ModalDialog>
+
+@* Edit user *@
+<ModalDialog Title="Edit user" Show="@showEdit" OnClose="() => showEdit = false">
+    <AlertMessage Message="@formError" Type="danger" />
+    <EditForm Model="editForm" OnValidSubmit="UpdateAsync">
+        <DataAnnotationsValidator />
+        <div class="mb-3">
+            <label class="form-label">Full name</label>
+            <InputText class="form-control" @bind-Value="editForm.FullName" />
+            <ValidationMessage For="() => editForm.FullName" />
+        </div>
+        <div class="mb-3">
+            <label class="form-label">Email</label>
+            <InputText class="form-control" @bind-Value="editForm.Email" />
+            <ValidationMessage For="() => editForm.Email" />
+        </div>
+        <div class="mb-3">
+            <label class="form-label">Phone number</label>
+            <InputText class="form-control" @bind-Value="editForm.PhoneNumber" />
+            <ValidationMessage For="() => editForm.PhoneNumber" />
+        </div>
+        <div class="mb-3">
+            <label class="form-label">Role</label>
+            <InputSelect class="form-select" @bind-Value="editForm.Role" disabled="@(editingId == Auth.CurrentUser?.Id)">
+                <option value="User">User</option>
+                <option value="Admin">Admin</option>
+            </InputSelect>
+            @if (editingId == Auth.CurrentUser?.Id)
+            {
+                <div class="form-text">You cannot remove your own admin role.</div>
+            }
+        </div>
+        <div class="d-flex justify-content-end gap-2">
+            <button type="button" class="btn btn-outline-secondary" @onclick="() => showEdit = false">Cancel</button>
+            <button type="submit" class="btn btn-primary" disabled="@saving">@(saving ? "Saving..." : "Save changes")</button>
+        </div>
+    </EditForm>
+</ModalDialog>
+
+@code {
+    private List<AdminUserDto> users = new();
+    private AdminCreateUserForm addForm = new();
+    private AdminEditUserForm editForm = new();
+    private string? editingId;
+    private string search = string.Empty;
+    private bool loading = true;
+    private bool showAdd;
+    private bool showEdit;
+    private bool saving;
+    private string? error;
+    private string? success;
+    private string? formError;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!await Auth.EnsureLoggedInAsync()) return;
+        if (!Auth.IsAdmin)
+        {
+            Nav.NavigateTo("/dashboard");
+            return;
+        }
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            var url = string.IsNullOrWhiteSpace(search)
+                ? "api/admin/users"
+                : $"api/admin/users?search={Uri.EscapeDataString(search.Trim())}";
+            users = await Api.GetAsync<List<AdminUserDto>>(url) ?? new();
+        }
+        catch (ApiException ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private void OpenAdd()
+    {
+        addForm = new AdminCreateUserForm();
+        formError = null;
+        showAdd = true;
+    }
+
+    private void OpenEdit(AdminUserDto u)
+    {
+        editingId = u.Id;
+        editForm = new AdminEditUserForm
+        {
+            FullName = u.FullName,
+            Email = u.Email,
+            PhoneNumber = u.PhoneNumber,
+            Role = u.Roles.Contains("Admin") ? "Admin" : "User"
+        };
+        formError = null;
+        showEdit = true;
+    }
+
+    private async Task CreateAsync()
+    {
+        saving = true;
+        formError = null;
+        try
+        {
+            await Api.PostAsync("api/admin/users", new
+            {
+                fullName = addForm.FullName.Trim(),
+                email = addForm.Email.Trim(),
+                password = addForm.Password,
+                role = addForm.Role
+            });
+            success = $"User {addForm.Email} created.";
+            error = null;
+            showAdd = false;
+            await LoadAsync();
+        }
+        catch (ApiException ex)
+        {
+            formError = ex.Message; // e.g. email already used, weak password
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+
+    private async Task UpdateAsync()
+    {
+        saving = true;
+        formError = null;
+        try
+        {
+            await Api.PutAsync($"api/admin/users/{editingId}", new
+            {
+                fullName = editForm.FullName.Trim(),
+                email = editForm.Email.Trim(),
+                phoneNumber = string.IsNullOrWhiteSpace(editForm.PhoneNumber) ? null : editForm.PhoneNumber.Trim(),
+                role = editForm.Role
+            });
+            success = $"User {editForm.Email} updated.";
+            error = null;
+            showEdit = false;
+
+            // If admins edit themselves, refresh the name shown in the top bar.
+            if (editingId == Auth.CurrentUser?.Id) await Auth.RefreshAsync();
+            await LoadAsync();
+        }
+        catch (ApiException ex)
+        {
+            formError = ex.Message;
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+
+    private async Task DeleteAsync(AdminUserDto u)
+    {
+        if (!await Ui.ConfirmAsync("Delete user",
+                $"Delete {u.FullName} ({u.Email})? Their {u.CampaignCount} campaign(s) and everything in them will also be deleted.")) return;
+
+        success = null;
+        error = null;
+        try
+        {
+            await Api.DeleteAsync($"api/admin/users/{u.Id}");
+            success = $"User {u.Email} deleted.";
+            await LoadAsync();
+        }
+        catch (ApiException ex)
+        {
+            error = ex.Message;
+        }
+    }
+}
