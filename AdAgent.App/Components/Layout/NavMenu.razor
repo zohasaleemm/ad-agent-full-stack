@@ -1,0 +1,39 @@
+@implements IDisposable
+@inject AuthService Auth
+
+<div class="sidebar-brand">
+    <i class="bi bi-megaphone-fill me-2"></i> Ad-Agent
+</div>
+
+<nav class="sidebar-nav">
+    <NavLink class="nav-link" href="dashboard"><i class="bi bi-speedometer2"></i> Dashboard</NavLink>
+
+    <div class="nav-section">Campaigns</div>
+    <NavLink class="nav-link" href="campaigns"><i class="bi bi-megaphone"></i> Campaigns</NavLink>
+    <NavLink class="nav-link" href="variants"><i class="bi bi-layers"></i> Variants</NavLink>
+    <NavLink class="nav-link" href="contents"><i class="bi bi-file-text"></i> Contents</NavLink>
+    <NavLink class="nav-link" href="visual-ads"><i class="bi bi-image"></i> Visual Ads</NavLink>
+    <NavLink class="nav-link" href="messages"><i class="bi bi-chat-dots"></i> Promotional Messages</NavLink>
+    <NavLink class="nav-link" href="reviews"><i class="bi bi-star"></i> Reviews</NavLink>
+    <NavLink class="nav-link" href="locations"><i class="bi bi-geo-alt"></i> Locations</NavLink>
+
+    <div class="nav-section">Settings</div>
+    <NavLink class="nav-link" href="platforms"><i class="bi bi-broadcast"></i> Platforms</NavLink>
+    <NavLink class="nav-link" href="categories"><i class="bi bi-tags"></i> Categories</NavLink>
+    <NavLink class="nav-link" href="profile"><i class="bi bi-person"></i> Profile</NavLink>
+
+    @if (Auth.IsAdmin)
+    {
+        <div class="nav-section">Administration</div>
+        <NavLink class="nav-link" href="admin" Match="NavLinkMatch.All"><i class="bi bi-shield-lock"></i> Admin Panel</NavLink>
+        <NavLink class="nav-link" href="admin/users"><i class="bi bi-people"></i> Users</NavLink>
+    }
+</nav>
+
+@code {
+    protected override void OnInitialized() => Auth.OnChange += Refresh;
+
+    private void Refresh() => InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Auth.OnChange -= Refresh;
+}

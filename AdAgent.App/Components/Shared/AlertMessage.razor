@@ -1,0 +1,34 @@
+@if (!string.IsNullOrWhiteSpace(Message) && !dismissed)
+{
+    <div class="alert alert-@Type alert-dismissible d-flex align-items-start gap-2" role="alert">
+        <i class="bi @Icon mt-1"></i>
+        <div>@Message</div>
+        <button type="button" class="btn-close" aria-label="Close" @onclick="() => dismissed = true"></button>
+    </div>
+}
+
+@code {
+    [Parameter] public string? Message { get; set; }
+    [Parameter] public string Type { get; set; } = "info"; // success | danger | warning | info
+
+    private bool dismissed;
+    private string? lastMessage;
+
+    // Show again whenever a new message arrives.
+    protected override void OnParametersSet()
+    {
+        if (Message != lastMessage)
+        {
+            dismissed = false;
+            lastMessage = Message;
+        }
+    }
+
+    private string Icon => Type switch
+    {
+        "success" => "bi-check-circle-fill",
+        "danger" => "bi-exclamation-triangle-fill",
+        "warning" => "bi-exclamation-circle-fill",
+        _ => "bi-info-circle-fill"
+    };
+}

@@ -1,0 +1,136 @@
+/* ---------- Ad-Agent theme ---------- */
+:root {
+    --brand: #6f42c1;
+    --brand-dark: #59339d;
+    --sidebar-width: 250px;
+}
+
+html, body {
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    background: #f5f6fa;
+}
+
+.btn-primary { background-color: var(--brand); border-color: var(--brand); }
+.btn-primary:hover, .btn-primary:focus { background-color: var(--brand-dark); border-color: var(--brand-dark); }
+.btn-outline-primary { color: var(--brand); border-color: var(--brand); }
+.btn-outline-primary:hover { background-color: var(--brand); border-color: var(--brand); }
+.text-primary { color: var(--brand) !important; }
+.bg-primary { background-color: var(--brand) !important; }
+.spinner-border.text-primary { color: var(--brand) !important; }
+a { color: var(--brand); }
+
+.card { border: 0; border-radius: 12px; }
+.card.shadow-sm { box-shadow: 0 2px 10px rgba(0, 0, 0, .06) !important; }
+
+/* ---------- Layout ---------- */
+.app-shell { display: flex; min-height: 100vh; }
+
+.app-sidebar {
+    width: var(--sidebar-width);
+    background: #1f1a2e;
+    color: #cfc8e6;
+    position: fixed;
+    top: 0; bottom: 0; left: 0;
+    overflow-y: auto;
+    z-index: 1030;
+    transition: transform .2s ease;
+}
+
+.sidebar-brand {
+    font-size: 1.35rem;
+    font-weight: 700;
+    color: #fff;
+    padding: 1.25rem 1.25rem 1rem;
+}
+
+.sidebar-nav { padding: 0 .75rem 1.5rem; }
+
+.sidebar-nav .nav-section {
+    font-size: .72rem;
+    text-transform: uppercase;
+    letter-spacing: .08em;
+    color: #8a82a6;
+    margin: 1.1rem .5rem .35rem;
+}
+
+.sidebar-nav .nav-link {
+    display: flex;
+    align-items: center;
+    gap: .65rem;
+    color: #cfc8e6;
+    border-radius: 8px;
+    padding: .55rem .75rem;
+    margin-bottom: 2px;
+    text-decoration: none;
+}
+
+.sidebar-nav .nav-link:hover { background: rgba(255, 255, 255, .07); color: #fff; }
+.sidebar-nav .nav-link.active { background: var(--brand); color: #fff; }
+
+.app-content { flex: 1; margin-left: var(--sidebar-width); min-width: 0; }
+
+.app-topbar {
+    display: flex;
+    align-items: center;
+    background: #fff;
+    padding: .75rem 1.5rem;
+    border-bottom: 1px solid #ececf3;
+    position: sticky;
+    top: 0;
+    z-index: 1020;
+}
+
+.app-main { padding: 1.5rem; }
+
+@media (max-width: 991.98px) {
+    .app-sidebar { transform: translateX(-100%); }
+    .app-sidebar.open { transform: translateX(0); }
+    .app-content { margin-left: 0; }
+}
+
+/* ---------- Login / register ---------- */
+.auth-bg {
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: linear-gradient(135deg, #6f42c1 0%, #3b1f73 100%);
+    padding: 1.5rem;
+}
+
+.auth-card { width: 100%; max-width: 440px; border-radius: 16px; }
+
+/* ---------- Dashboard ---------- */
+.stat-card .stat-icon {
+    width: 46px; height: 46px;
+    border-radius: 12px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 1.3rem;
+    color: #fff;
+}
+
+.chart-box { position: relative; height: 260px; }
+
+/* ---------- Modal ---------- */
+.app-modal { background: rgba(0, 0, 0, .45); }
+
+/* ---------- Blazor defaults (from the template) ---------- */
+.valid.modified:not([type=checkbox]) { outline: 1px solid #26b050; }
+.invalid { outline: 1px solid #e50000; }
+.validation-message { color: #e50000; font-size: .875rem; }
+
+#blazor-error-ui {
+    background: lightyellow;
+    bottom: 0;
+    box-shadow: 0 -1px 2px rgba(0, 0, 0, 0.2);
+    display: none;
+    left: 0;
+    padding: 0.6rem 1.25rem 0.7rem 1.25rem;
+    position: fixed;
+    width: 100%;
+    z-index: 2000;
+}
+
+#blazor-error-ui .dismiss { cursor: pointer; position: absolute; right: 0.75rem; top: 0.5rem; }
+
+.status-bar-safe-area { display: none; }

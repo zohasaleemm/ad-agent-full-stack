@@ -1,0 +1,48 @@
+@inherits LayoutComponentBase
+@implements IDisposable
+@inject AuthService Auth
+
+<div class="app-shell">
+    <aside class="app-sidebar @(menuOpen ? "open" : "")" @onclick="() => menuOpen = false">
+        <NavMenu />
+    </aside>
+
+    <div class="app-content">
+        <header class="app-topbar">
+            <button class="btn btn-link text-dark d-lg-none p-0 me-2" title="Menu" @onclick="() => menuOpen = !menuOpen">
+                <i class="bi bi-list fs-3"></i>
+            </button>
+
+            <div class="ms-auto d-flex align-items-center gap-2">
+                @if (Auth.CurrentUser != null)
+                {
+                    <span class="text-muted d-none d-sm-inline">
+                        <i class="bi bi-person-circle me-1"></i>@Auth.CurrentUser.FullName
+                    </span>
+                    @if (Auth.IsAdmin)
+                    {
+                        <span class="badge bg-danger">Admin</span>
+                    }
+                    <a href="profile" class="btn btn-sm btn-outline-secondary"><i class="bi bi-person"></i> Profile</a>
+                    <button class="btn btn-sm btn-outline-danger" @onclick="Auth.LogoutAsync">
+                        <i class="bi bi-box-arrow-right"></i> Logout
+                    </button>
+                }
+            </div>
+        </header>
+
+        <main class="app-main">
+            @Body
+        </main>
+    </div>
+</div>
+
+@code {
+    private bool menuOpen;
+
+    protected override void OnInitialized() => Auth.OnChange += Refresh;
+
+    private void Refresh() => InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Auth.OnChange -= Refresh;
+}

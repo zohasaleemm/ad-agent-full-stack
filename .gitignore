@@ -1,8 +1,13 @@
+# Build output (any project)
 bin/
 obj/
 .vs/
 *.user
 *.suo
-wwwroot/uploads/ads/*
-!wwwroot/uploads/ads/.gitkeep
+
+# Uploaded ad images (keep the folder)
+AdAgent/wwwroot/uploads/ads/*
+!AdAgent/wwwroot/uploads/ads/.gitkeep
+
+# Local secrets
 appsettings.Development.json
