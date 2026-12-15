@@ -1,0 +1,376 @@
+@page "/locations"
+@implements IAsyncDisposable
+@inject ApiClient Api
+@inject AuthService Auth
+@inject UiService Ui
+@inject IJSRuntime JS
+
+<PageHeader Title="Locations">
+    <button class="btn btn-primary" @onclick="OpenAdd"><i class="bi bi-plus-lg"></i> Add location</button>
+</PageHeader>
+
+<AlertMessage Message="@success" Type="success" />
+<AlertMessage Message="@error" Type="danger" />
+
+<div class="row g-3">
+    @* Map of all locations *@
+    <div class="col-lg-5 order-lg-2">
+        <div class="card shadow-sm">
+            <div class="card-header bg-white fw-semibold"><i class="bi bi-map me-1"></i> Map</div>
+            <div class="card-body p-0">
+                @if (mapAvailable)
+                {
+                    <div id="@mapId" class="rounded-bottom" style="height: 420px;"></div>
+                }
+                else if (!loading)
+                {
+                    <div class="text-center text-muted py-5 px-3">
+                        <i class="bi bi-map fs-1 d-block mb-2"></i>
+                        Google Maps is not available (@mapMessage).<br />
+                        Locations can still be added with latitude and longitude.
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+
+    @* List *@
+    <div class="col-lg-7 order-lg-1">
+        <div class="card shadow-sm mb-3">
+            <div class="card-body">
+                <div class="row g-2 align-items-center">
+                    <div class="col-sm-8">
+                        <select class="form-select" @bind="city" @bind:after="LoadAsync">
+                            <option value="">All cities</option>
+                            @foreach (var c in cities)
+                            {
+                                <option value="@c">@c</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-sm-4 small text-muted text-sm-end">@locations.Count location(s)</div>
+                </div>
+            </div>
+        </div>
+
+        @if (loading)
+        {
+            <LoadingSpinner Text="Loading locations..." />
+        }
+        else if (locations.Count == 0)
+        {
+            <div class="text-center text-muted py-5">
+                <i class="bi bi-geo-alt fs-1 d-block mb-2"></i>
+                No locations yet. Click <strong>Add location</strong> or pick one when creating a campaign.
+            </div>
+        }
+        else
+        {
+            <div class="card shadow-sm">
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th>Name</th>
+                                <th>City</th>
+                                <th>Coordinates</th>
+                                <th class="text-center">Campaigns</th>
+                                <th class="text-end">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var l in locations)
+                            {
+                                <tr>
+                                    <td class="fw-semibold"><i class="bi bi-geo-alt text-danger"></i> @l.Name</td>
+                                    <td>@(string.IsNullOrWhiteSpace(l.City) ? "—" : l.City)</td>
+                                    <td class="small text-muted text-nowrap">@l.Latitude.ToString("0.0000"), @l.Longitude.ToString("0.0000")</td>
+                                    <td class="text-center"><span class="badge bg-secondary">@l.CampaignCount</span></td>
+                                    <td class="text-end text-nowrap">
+                                        <button class="btn btn-sm btn-outline-primary me-1" title="Edit" @onclick="() => OpenEdit(l)"><i class="bi bi-pencil"></i></button>
+                                        <button class="btn btn-sm btn-outline-danger" title="Delete" @onclick="() => DeleteAsync(l)"><i class="bi bi-trash"></i></button>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        }
+    </div>
+</div>
+
+@* Add / edit *@
+<ModalDialog Title="@(editingId == null ? "Add location" : "Edit location")" Show="@showModal" OnClose="CloseModal" Size="modal-lg">
+    <AlertMessage Message="@formError" Type="danger" />
+    <EditForm Model="form" OnValidSubmit="SaveAsync">
+        <DataAnnotationsValidator />
+
+        @if (pickerAvailable)
+        {
+            <div class="form-text mb-2"><i class="bi bi-hand-index"></i> Search or click the map to fill in the details.</div>
+            <div id="@pickerId" class="rounded border mb-3" style="height: 260px;"></div>
+        }
+        else
+        {
+            <div class="alert alert-warning small py-2">
+                <i class="bi bi-exclamation-circle-fill"></i> Google Maps is not available. Enter latitude and longitude manually.
+            </div>
+        }
+
+        <div class="row g-2">
+            <div class="col-sm-7 mb-3">
+                <label class="form-label">Name <span class="text-danger">*</span></label>
+                <InputText class="form-control" @bind-Value="form.Name" placeholder="e.g. F-7 Markaz" />
+                <ValidationMessage For="() => form.Name" />
+            </div>
+            <div class="col-sm-5 mb-3">
+                <label class="form-label">City</label>
+                <InputText class="form-control" @bind-Value="form.City" placeholder="e.g. Islamabad" />
+                <ValidationMessage For="() => form.City" />
+            </div>
+            <div class="col-6 mb-3">
+                <label class="form-label">Latitude <span class="text-danger">*</span></label>
+                <InputNumber class="form-control" @bind-Value="form.Latitude" @bind-Value:after="MovePickerMarker" step="any" />
+                <ValidationMessage For="() => form.Latitude" />
+            </div>
+            <div class="col-6 mb-3">
+                <label class="form-label">Longitude <span class="text-danger">*</span></label>
+                <InputNumber class="form-control" @bind-Value="form.Longitude" @bind-Value:after="MovePickerMarker" step="any" />
+                <ValidationMessage For="() => form.Longitude" />
+            </div>
+        </div>
+
+        <div class="d-flex justify-content-end gap-2">
+            <button type="button" class="btn btn-outline-secondary" @onclick="CloseModal">Cancel</button>
+            <button type="submit" class="btn btn-primary" disabled="@saving">@(saving ? "Saving..." : "Save location")</button>
+        </div>
+    </EditForm>
+</ModalDialog>
+
+@code {
+    private List<LocationDto> locations = new();
+    private List<string> cities = new();
+    private string city = string.Empty;
+    private LocationForm form = new();
+    private int? editingId;
+
+    private MapsConfig maps = new();
+    private bool mapAvailable;     // big map of all locations
+    private bool pickerAvailable;  // small map in the modal
+    private string mapMessage = "no API key is set";
+    private bool markersNeedRender;
+    private bool pickerNeedsInit;
+    private readonly string mapId = "locations-map-" + Guid.NewGuid().ToString("N")[..8];
+    private readonly string pickerId = "locations-picker-" + Guid.NewGuid().ToString("N")[..8];
+    private DotNetObjectReference<Locations>? selfRef;
+
+    private bool loading = true;
+    private bool showModal;
+    private bool saving;
+    private string? error;
+    private string? success;
+    private string? formError;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!await Auth.EnsureLoggedInAsync()) return;
+
+        try
+        {
+            maps = await Api.GetAsync<MapsConfig>("api/locations/maps-config") ?? new();
+        }
+        catch (ApiException)
+        {
+            maps = new();
+        }
+        mapAvailable = maps.HasKey;
+        pickerAvailable = maps.HasKey;
+
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            var url = string.IsNullOrEmpty(city) ? "api/locations" : $"api/locations?city={Uri.EscapeDataString(city)}";
+            locations = await Api.GetAsync<List<LocationDto>>(url) ?? new();
+
+            // Keep the full city list for the filter, even while a filter is applied.
+            if (string.IsNullOrEmpty(city))
+            {
+                cities = locations.Select(l => l.City).Where(c => !string.IsNullOrWhiteSpace(c))
+                    .Select(c => c!).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(c => c).ToList();
+            }
+        }
+        catch (ApiException ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            loading = false;
+            markersNeedRender = mapAvailable;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        selfRef ??= DotNetObjectReference.Create(this);
+
+        if (markersNeedRender && mapAvailable && !loading)
+        {
+            markersNeedRender = false;
+            var markers = locations.Select(l => new MapMarker
+            {
+                Name = l.Name,
+                City = l.City,
+                Latitude = l.Latitude,
+                Longitude = l.Longitude
+            }).ToList();
+
+            if (!await TryJsAsync("adMaps.showMarkers", mapId, maps.ApiKey, markers, selfRef))
+            {
+                mapAvailable = false;
+                pickerAvailable = false;
+                mapMessage = "the map could not be loaded";
+                StateHasChanged();
+            }
+        }
+
+        if (pickerNeedsInit && pickerAvailable && showModal)
+        {
+            pickerNeedsInit = false;
+            if (!await TryJsAsync("adMaps.initPicker", pickerId, maps.ApiKey, form.Latitude, form.Longitude, selfRef))
+            {
+                pickerAvailable = false;
+                StateHasChanged();
+            }
+        }
+    }
+
+    private async Task<bool> TryJsAsync(string fn, params object?[] args)
+    {
+        try
+        {
+            return await JS.InvokeAsync<bool>(fn, args);
+        }
+        catch (JSException)
+        {
+            return false;
+        }
+    }
+
+    // Called from maps.js when a point is picked in the modal map.
+    [JSInvokable]
+    public async Task OnLocationPicked(double lat, double lng, string name, string pickedCity)
+    {
+        form.Latitude = lat;
+        form.Longitude = lng;
+        if (string.IsNullOrWhiteSpace(form.Name) || editingId == null) form.Name = name;
+        if (!string.IsNullOrWhiteSpace(pickedCity)) form.City = pickedCity;
+        await InvokeAsync(StateHasChanged);
+    }
+
+    [JSInvokable]
+    public async Task OnMapFailed()
+    {
+        mapAvailable = false;
+        pickerAvailable = false;
+        mapMessage = "the API key was rejected by Google";
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task MovePickerMarker()
+    {
+        if (!pickerAvailable || form.Latitude == null || form.Longitude == null) return;
+        await TryJsAsync("adMaps.setPoint", pickerId, form.Latitude, form.Longitude);
+    }
+
+    private void OpenAdd()
+    {
+        editingId = null;
+        form = new LocationForm();
+        formError = null;
+        showModal = true;
+        pickerNeedsInit = true;
+    }
+
+    private void OpenEdit(LocationDto l)
+    {
+        editingId = l.Id;
+        form = new LocationForm { Name = l.Name, City = l.City, Latitude = l.Latitude, Longitude = l.Longitude };
+        formError = null;
+        showModal = true;
+        pickerNeedsInit = true;
+    }
+
+    private async Task CloseModal()
+    {
+        showModal = false;
+        await TryJsAsync("adMaps.dispose", pickerId);
+        if (maps.HasKey && mapAvailable) pickerAvailable = true;
+    }
+
+    private async Task SaveAsync()
+    {
+        saving = true;
+        formError = null;
+        try
+        {
+            if (editingId == null)
+            {
+                await Api.PostAsync("api/locations", form.ToRequest());
+                success = $"Location \"{form.Name}\" added.";
+            }
+            else
+            {
+                await Api.PutAsync($"api/locations/{editingId}", form.ToRequest());
+                success = $"Location \"{form.Name}\" updated.";
+            }
+            error = null;
+            await CloseModal();
+            await LoadAsync();
+        }
+        catch (ApiException ex)
+        {
+            formError = ex.Message;
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+
+    private async Task DeleteAsync(LocationDto l)
+    {
+        var used = l.CampaignCount > 0 ? $" It is used by {l.CampaignCount} campaign(s); they will keep no location." : "";
+        if (!await Ui.ConfirmAsync("Delete location", $"Delete \"{l.Name}\"?{used}")) return;
+
+        success = null;
+        error = null;
+        try
+        {
+            await Api.DeleteAsync($"api/locations/{l.Id}");
+            success = $"Location \"{l.Name}\" deleted.";
+            await LoadAsync();
+        }
+        catch (ApiException ex)
+        {
+            error = ex.Message; // e.g. 409: used by other users' campaigns
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("adMaps.dispose", mapId);
+            await JS.InvokeVoidAsync("adMaps.dispose", pickerId);
+        }
+        catch (JSDisconnectedException) { }
+        catch (JSException) { }
+        selfRef?.Dispose();
+    }
+}
