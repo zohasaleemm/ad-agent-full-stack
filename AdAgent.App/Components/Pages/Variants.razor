@@ -1,0 +1,214 @@
+@page "/variants"
+@inject ApiClient Api
+@inject AuthService Auth
+@inject UiService Ui
+@inject NavigationManager Nav
+
+<PageHeader Title="Campaign Variants">
+    <button class="btn btn-primary" @onclick="OpenAdd"><i class="bi bi-plus-lg"></i> Add variant</button>
+</PageHeader>
+
+<AlertMessage Message="@error" Type="danger" />
+<AlertMessage Message="@success" Type="success" />
+
+<div class="row g-2 mb-3">
+    <div class="col-md-4">
+        <select class="form-select" value="@(CampaignId?.ToString() ?? "")" @onchange="OnCampaignFilterChanged">
+            <option value="">All campaigns</option>
+            @foreach (var c in campaigns)
+            {
+                <option value="@c.Id">@c.Name</option>
+            }
+        </select>
+    </div>
+</div>
+
+@if (loading)
+{
+    <LoadingSpinner />
+}
+else if (variants.Count == 0)
+{
+    <div class="text-center text-muted py-5">
+        <i class="bi bi-layers fs-1"></i>
+        <p class="mt-2">No variants yet. Add one to get started.</p>
+    </div>
+}
+else
+{
+    <div class="table-responsive card">
+        <table class="table table-hover align-middle mb-0">
+            <thead>
+                <tr>
+                    <th>Variant</th>
+                    <th>Description</th>
+                    <th>Campaign</th>
+                    <th class="text-center">Contents</th>
+                    <th>Created</th>
+                    <th class="text-end">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var v in variants)
+                {
+                    <tr>
+                        <td class="fw-semibold">@v.VariantName</td>
+                        <td class="text-muted">@v.Description</td>
+                        <td>@v.CampaignName</td>
+                        <td class="text-center"><span class="badge bg-secondary">@v.ContentCount</span></td>
+                        <td>@v.CreatedAt.ToString("dd MMM yyyy")</td>
+                        <td class="text-end text-nowrap">
+                            <button class="btn btn-sm btn-outline-primary" @onclick="() => OpenContents(v)">
+                                <i class="bi bi-card-text"></i> Contents
+                            </button>
+                            <button class="btn btn-sm btn-outline-secondary" @onclick="() => OpenEdit(v)">
+                                <i class="bi bi-pencil"></i>
+                            </button>
+                            <button class="btn btn-sm btn-outline-danger" @onclick="() => DeleteAsync(v)">
+                                <i class="bi bi-trash"></i>
+                            </button>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+<ModalDialog Title="@(form.Id == 0 ? "Add variant" : "Edit variant")" Show="@showModal" OnClose="CloseModal">
+    <EditForm Model="form" OnValidSubmit="SaveAsync">
+        <DataAnnotationsValidator />
+        <AlertMessage Message="@modalError" Type="danger" />
+
+        <div class="mb-3">
+            <label class="form-label">Variant name</label>
+            <InputText class="form-control" @bind-Value="form.VariantName" />
+            <ValidationMessage For="() => form.VariantName" />
+        </div>
+        <div class="mb-3">
+            <label class="form-label">Description</label>
+            <InputTextArea class="form-control" rows="3" @bind-Value="form.Description" />
+            <ValidationMessage For="() => form.Description" />
+        </div>
+        <div class="mb-3">
+            <label class="form-label">Campaign</label>
+            <InputSelect class="form-select" @bind-Value="form.CampaignId" disabled="@(form.Id != 0)">
+                <option value="0">Select a campaign...</option>
+                @foreach (var c in campaigns)
+                {
+                    <option value="@c.Id">@c.Name</option>
+                }
+            </InputSelect>
+            <ValidationMessage For="() => form.CampaignId" />
+            @if (form.Id != 0)
+            {
+                <div class="form-text">A variant cannot be moved to another campaign.</div>
+            }
+        </div>
+
+        <div class="d-flex justify-content-end gap-2">
+            <button type="button" class="btn btn-light" @onclick="CloseModal">Cancel</button>
+            <button type="submit" class="btn btn-primary" disabled="@saving">
+                @(saving ? "Saving..." : "Save")
+            </button>
+        </div>
+    </EditForm>
+</ModalDialog>
+
+@code {
+    [Parameter] [SupplyParameterFromQuery] public int? CampaignId { get; set; }
+
+    private List<VariantDto> variants = new();
+    private List<LookupItem> campaigns = new();
+    private VariantForm form = new();
+    private bool loading = true;
+    private bool saving;
+    private bool showModal;
+    private string? error;
+    private string? success;
+    private string? modalError;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!await Auth.EnsureLoggedInAsync()) return;
+        try
+        {
+            campaigns = await Api.GetAsync<List<LookupItem>>("api/campaigns") ?? new();
+            await LoadAsync();
+        }
+        catch (ApiException ex) { error = ex.Message; }
+        finally { loading = false; }
+    }
+
+    private async Task LoadAsync()
+    {
+        var url = CampaignId.HasValue ? $"api/campaignvariants?campaignId={CampaignId}" : "api/campaignvariants";
+        try { variants = await Api.GetAsync<List<VariantDto>>(url) ?? new(); }
+        catch (ApiException ex) { error = ex.Message; }
+    }
+
+    private async Task OnCampaignFilterChanged(ChangeEventArgs e)
+    {
+        CampaignId = int.TryParse(e.Value?.ToString(), out var id) ? id : null;
+        error = success = null;
+        loading = true;
+        await LoadAsync();
+        loading = false;
+    }
+
+    private void OpenAdd()
+    {
+        form = new VariantForm { CampaignId = CampaignId ?? 0 };
+        modalError = null;
+        showModal = true;
+    }
+
+    private void OpenEdit(VariantDto v)
+    {
+        form = new VariantForm
+        {
+            Id = v.Id,
+            VariantName = v.VariantName,
+            Description = v.Description,
+            CampaignId = v.CampaignId
+        };
+        modalError = null;
+        showModal = true;
+    }
+
+    private void OpenContents(VariantDto v) => Nav.NavigateTo($"/contents?variantId={v.Id}");
+
+    private void CloseModal() => showModal = false;
+
+    private async Task SaveAsync()
+    {
+        saving = true;
+        modalError = null;
+        try
+        {
+            var isNew = form.Id == 0;
+            if (isNew) await Api.PostAsync("api/campaignvariants", form);
+            else await Api.PutAsync($"api/campaignvariants/{form.Id}", form);
+
+            showModal = false;
+            error = null;
+            success = isNew ? "Variant added." : "Variant updated.";
+            await LoadAsync();
+        }
+        catch (ApiException ex) { modalError = ex.Message; }
+        finally { saving = false; }
+    }
+
+    private async Task DeleteAsync(VariantDto v)
+    {
+        if (!await Ui.ConfirmAsync("Delete variant", $"Delete \"{v.VariantName}\" and all of its contents?")) return;
+        try
+        {
+            await Api.DeleteAsync($"api/campaignvariants/{v.Id}");
+            error = null;
+            success = "Variant deleted.";
+            await LoadAsync();
+        }
+        catch (ApiException ex) { error = ex.Message; success = null; }
+    }
+}

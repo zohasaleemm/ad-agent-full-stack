@@ -1,0 +1,274 @@
+@page "/messages"
+@inject ApiClient Api
+@inject AuthService Auth
+@inject UiService Ui
+
+<PageHeader Title="Promotional Messages">
+    <button class="btn btn-primary" @onclick="OpenAdd"><i class="bi bi-plus-lg"></i> Add message</button>
+</PageHeader>
+
+<AlertMessage Message="@error" Type="danger" />
+<AlertMessage Message="@success" Type="success" />
+
+<div class="row g-2 mb-3">
+    <div class="col-md-4">
+        <select class="form-select" value="@(CampaignId?.ToString() ?? "")" @onchange="OnCampaignFilterChanged">
+            <option value="">All campaigns</option>
+            @foreach (var c in campaigns)
+            {
+                <option value="@c.Id">@c.Name</option>
+            }
+        </select>
+    </div>
+    <div class="col-md-4">
+        <select class="form-select" value="@(PlatformId?.ToString() ?? "")" @onchange="OnPlatformFilterChanged">
+            <option value="">All platforms</option>
+            @foreach (var p in platforms)
+            {
+                <option value="@p.Id">@p.Name</option>
+            }
+        </select>
+    </div>
+</div>
+
+@if (loading)
+{
+    <LoadingSpinner />
+}
+else if (messages.Count == 0)
+{
+    <div class="text-center text-muted py-5">
+        <i class="bi bi-chat-text fs-1"></i>
+        <p class="mt-2">No promotional messages yet. Add one to get started.</p>
+    </div>
+}
+else
+{
+    <div class="row g-3">
+        @foreach (var m in messages)
+        {
+            <div class="col-md-6 col-xl-4">
+                <div class="card h-100 shadow-sm">
+                    <div class="card-body d-flex flex-column">
+                        <div class="d-flex justify-content-between align-items-start mb-2">
+                            <span class="badge bg-primary">@m.PlatformName</span>
+                            <small class="text-muted">@m.CreatedAt.ToString("dd MMM yyyy")</small>
+                        </div>
+                        <h5 class="card-title">@m.Title</h5>
+                        <p class="card-text" style="white-space:pre-wrap">@m.MessageText</p>
+                        <div class="small text-muted mb-3">
+                            <i class="bi bi-megaphone"></i> @m.CampaignName
+                        </div>
+                        <div class="mt-auto d-flex flex-wrap gap-1">
+                            <button class="btn btn-sm btn-outline-primary" @onclick="() => CopyAsync(m)">
+                                <i class="bi bi-clipboard"></i> Copy
+                            </button>
+                            <button class="btn btn-sm btn-outline-primary" @onclick="() => ShareAsync(m)">
+                                <i class="bi bi-share"></i> Share
+                            </button>
+                            <button class="btn btn-sm btn-success" @onclick="() => WhatsAppAsync(m)">
+                                <i class="bi bi-whatsapp"></i> WhatsApp
+                            </button>
+                            <button class="btn btn-sm btn-outline-secondary ms-auto" @onclick="() => OpenEdit(m)">
+                                <i class="bi bi-pencil"></i>
+                            </button>
+                            <button class="btn btn-sm btn-outline-danger" @onclick="() => DeleteAsync(m)">
+                                <i class="bi bi-trash"></i>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        }
+    </div>
+}
+
+<ModalDialog Title="@(form.Id == 0 ? "Add message" : "Edit message")" Show="@showModal" OnClose="CloseModal">
+    <EditForm Model="form" OnValidSubmit="SaveAsync">
+        <DataAnnotationsValidator />
+        <AlertMessage Message="@modalError" Type="danger" />
+
+        <div class="mb-3">
+            <label class="form-label">Title</label>
+            <InputText class="form-control" @bind-Value="form.Title" />
+            <ValidationMessage For="() => form.Title" />
+        </div>
+        <div class="mb-3">
+            <label class="form-label">Message</label>
+            <textarea class="form-control" rows="5" maxlength="@MaxMessageLength"
+                      @bind="form.MessageText" @bind:event="oninput"></textarea>
+            <div class="d-flex justify-content-between">
+                <ValidationMessage For="() => form.MessageText" />
+                <small class="text-muted ms-auto">@form.MessageText.Length / @MaxMessageLength</small>
+            </div>
+        </div>
+        <div class="row">
+            <div class="col-md-6 mb-3">
+                <label class="form-label">Campaign</label>
+                <InputSelect class="form-select" @bind-Value="form.CampaignId">
+                    <option value="0">Select a campaign...</option>
+                    @foreach (var c in campaigns)
+                    {
+                        <option value="@c.Id">@c.Name</option>
+                    }
+                </InputSelect>
+                <ValidationMessage For="() => form.CampaignId" />
+            </div>
+            <div class="col-md-6 mb-3">
+                <label class="form-label">Platform</label>
+                <InputSelect class="form-select" @bind-Value="form.PlatformId">
+                    <option value="0">Select a platform...</option>
+                    @foreach (var p in platforms)
+                    {
+                        <option value="@p.Id">@p.Name</option>
+                    }
+                </InputSelect>
+                <ValidationMessage For="() => form.PlatformId" />
+            </div>
+        </div>
+
+        <div class="d-flex justify-content-end gap-2">
+            <button type="button" class="btn btn-light" @onclick="CloseModal">Cancel</button>
+            <button type="submit" class="btn btn-primary" disabled="@saving">
+                @(saving ? "Saving..." : "Save")
+            </button>
+        </div>
+    </EditForm>
+</ModalDialog>
+
+@code {
+    [Parameter] [SupplyParameterFromQuery] public int? CampaignId { get; set; }
+    [Parameter] [SupplyParameterFromQuery] public int? PlatformId { get; set; }
+
+    private const int MaxMessageLength = 4000;
+
+    private List<MessageDto> messages = new();
+    private List<LookupItem> campaigns = new();
+    private List<LookupItem> platforms = new();
+    private MessageForm form = new();
+    private bool loading = true;
+    private bool saving;
+    private bool showModal;
+    private string? error;
+    private string? success;
+    private string? modalError;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!await Auth.EnsureLoggedInAsync()) return;
+        try
+        {
+            campaigns = await Api.GetAsync<List<LookupItem>>("api/campaigns") ?? new();
+            platforms = await Api.GetAsync<List<LookupItem>>("api/platforms") ?? new();
+            await LoadAsync();
+        }
+        catch (ApiException ex) { error = ex.Message; }
+        finally { loading = false; }
+    }
+
+    private async Task LoadAsync()
+    {
+        var query = new List<string>();
+        if (CampaignId.HasValue) query.Add($"campaignId={CampaignId}");
+        if (PlatformId.HasValue) query.Add($"platformId={PlatformId}");
+        var url = "api/promotionalmessages" + (query.Count > 0 ? "?" + string.Join("&", query) : "");
+        try { messages = await Api.GetAsync<List<MessageDto>>(url) ?? new(); }
+        catch (ApiException ex) { error = ex.Message; }
+    }
+
+    private async Task ReloadAsync()
+    {
+        error = success = null;
+        loading = true;
+        await LoadAsync();
+        loading = false;
+    }
+
+    private async Task OnCampaignFilterChanged(ChangeEventArgs e)
+    {
+        CampaignId = int.TryParse(e.Value?.ToString(), out var id) ? id : null;
+        await ReloadAsync();
+    }
+
+    private async Task OnPlatformFilterChanged(ChangeEventArgs e)
+    {
+        PlatformId = int.TryParse(e.Value?.ToString(), out var id) ? id : null;
+        await ReloadAsync();
+    }
+
+    private void OpenAdd()
+    {
+        form = new MessageForm
+        {
+            CampaignId = CampaignId ?? 0,
+            PlatformId = PlatformId ?? 0
+        };
+        modalError = null;
+        showModal = true;
+    }
+
+    private void OpenEdit(MessageDto m)
+    {
+        form = new MessageForm
+        {
+            Id = m.Id,
+            Title = m.Title,
+            MessageText = m.MessageText,
+            CampaignId = m.CampaignId,
+            PlatformId = m.PlatformId
+        };
+        modalError = null;
+        showModal = true;
+    }
+
+    private void CloseModal() => showModal = false;
+
+    private async Task SaveAsync()
+    {
+        saving = true;
+        modalError = null;
+        try
+        {
+            var isNew = form.Id == 0;
+            if (isNew) await Api.PostAsync("api/promotionalmessages", form);
+            else await Api.PutAsync($"api/promotionalmessages/{form.Id}", form);
+
+            showModal = false;
+            error = null;
+            success = isNew ? "Message added." : "Message updated.";
+            await LoadAsync();
+        }
+        catch (ApiException ex) { modalError = ex.Message; }
+        finally { saving = false; }
+    }
+
+    private async Task DeleteAsync(MessageDto m)
+    {
+        if (!await Ui.ConfirmAsync("Delete message", $"Delete \"{m.Title}\"?")) return;
+        try
+        {
+            await Api.DeleteAsync($"api/promotionalmessages/{m.Id}");
+            error = null;
+            success = "Message deleted.";
+            await LoadAsync();
+        }
+        catch (ApiException ex) { error = ex.Message; success = null; }
+    }
+
+    private async Task CopyAsync(MessageDto m)
+    {
+        await Ui.CopyAsync(m.MessageText);
+        error = null;
+        success = "Message copied to clipboard.";
+    }
+
+    private async Task ShareAsync(MessageDto m)
+    {
+        await Ui.ShareAsync(m.MessageText);
+    }
+
+    private async Task WhatsAppAsync(MessageDto m)
+    {
+        await Ui.OpenUrlAsync("https://wa.me/?text=" + Uri.EscapeDataString(m.MessageText));
+    }
+}
