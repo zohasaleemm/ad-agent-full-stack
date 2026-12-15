@@ -1,0 +1,216 @@
+@page "/profile"
+@using AdAgent.App.Models
+@using AdAgent.App.Services
+@inject ApiClient Api
+@inject AuthService Auth
+
+<PageHeader Title="My Profile" />
+
+<AlertMessage Message="@error" Type="danger" />
+
+@if (loading)
+{
+    <LoadingSpinner />
+}
+else if (profile != null)
+{
+    <div class="row g-4">
+        @* Account summary *@
+        <div class="col-lg-4">
+            <div class="card shadow-sm h-100">
+                <div class="card-body text-center">
+                    <div class="rounded-circle bg-primary text-white d-inline-flex align-items-center justify-content-center mb-3"
+                         style="width: 80px; height: 80px; font-size: 2rem;">
+                        @Initials
+                    </div>
+                    <h5 class="mb-1">@profile.FullName</h5>
+                    <div class="text-muted mb-2">@profile.Email</div>
+                    @foreach (var role in profile.Roles)
+                    {
+                        <span class="badge @(role == "Admin" ? "bg-danger" : "bg-primary") me-1">@role</span>
+                    }
+                    <hr />
+                    <div class="small text-muted text-start">
+                        <div class="mb-1"><i class="bi bi-telephone me-2"></i>@(string.IsNullOrWhiteSpace(profile.PhoneNumber) ? "No phone number" : profile.PhoneNumber)</div>
+                        <div><i class="bi bi-calendar3 me-2"></i>Member since @profile.CreatedAt.ToString("dd MMM yyyy")</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-8">
+            @* Edit profile *@
+            <div class="card shadow-sm mb-4">
+                <div class="card-header bg-white fw-semibold"><i class="bi bi-person-gear me-1"></i> Edit profile</div>
+                <div class="card-body">
+                    <AlertMessage Message="@profileSuccess" Type="success" />
+                    <AlertMessage Message="@profileError" Type="danger" />
+                    <EditForm Model="profileForm" OnValidSubmit="SaveProfileAsync">
+                        <DataAnnotationsValidator />
+                        <div class="row g-3">
+                            <div class="col-md-6">
+                                <label class="form-label">Full name</label>
+                                <InputText class="form-control" @bind-Value="profileForm.FullName" />
+                                <ValidationMessage For="() => profileForm.FullName" />
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Phone number</label>
+                                <InputText class="form-control" @bind-Value="profileForm.PhoneNumber" placeholder="e.g. 0300 1234567" />
+                                <ValidationMessage For="() => profileForm.PhoneNumber" />
+                            </div>
+                            <div class="col-12">
+                                <label class="form-label">Email</label>
+                                <input class="form-control" value="@profile.Email" disabled />
+                                <div class="form-text">Email cannot be changed here.</div>
+                            </div>
+                        </div>
+                        <div class="text-end mt-3">
+                            <button type="submit" class="btn btn-primary" disabled="@savingProfile">
+                                @(savingProfile ? "Saving..." : "Save changes")
+                            </button>
+                        </div>
+                    </EditForm>
+                </div>
+            </div>
+
+            @* Change password *@
+            <div class="card shadow-sm">
+                <div class="card-header bg-white fw-semibold"><i class="bi bi-shield-lock me-1"></i> Change password</div>
+                <div class="card-body">
+                    <AlertMessage Message="@passwordSuccess" Type="success" />
+                    <AlertMessage Message="@passwordError" Type="danger" />
+                    <EditForm Model="passwordForm" OnValidSubmit="ChangePasswordAsync">
+                        <DataAnnotationsValidator />
+                        <div class="row g-3">
+                            <div class="col-md-4">
+                                <label class="form-label">Current password</label>
+                                <InputText type="password" class="form-control" @bind-Value="passwordForm.CurrentPassword" />
+                                <ValidationMessage For="() => passwordForm.CurrentPassword" />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label">New password</label>
+                                <InputText type="password" class="form-control" @bind-Value="passwordForm.NewPassword" />
+                                <ValidationMessage For="() => passwordForm.NewPassword" />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label">Confirm new password</label>
+                                <InputText type="password" class="form-control" @bind-Value="passwordForm.ConfirmPassword" />
+                                <ValidationMessage For="() => passwordForm.ConfirmPassword" />
+                            </div>
+                        </div>
+                        <div class="form-text">Use at least 6 characters with an uppercase letter, a lowercase letter, a number and a symbol.</div>
+                        <div class="text-end mt-3">
+                            <button type="submit" class="btn btn-outline-primary" disabled="@changingPassword">
+                                @(changingPassword ? "Changing..." : "Change password")
+                            </button>
+                        </div>
+                    </EditForm>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private ProfileDto? profile;
+    private ProfileForm profileForm = new();
+    private ChangePasswordForm passwordForm = new();
+    private bool loading = true;
+    private bool savingProfile;
+    private bool changingPassword;
+    private string? error;
+    private string? profileSuccess;
+    private string? profileError;
+    private string? passwordSuccess;
+    private string? passwordError;
+
+    private string Initials
+    {
+        get
+        {
+            var parts = (profile?.FullName ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            return parts.Length switch
+            {
+                0 => "?",
+                1 => parts[0][..1].ToUpper(),
+                _ => (parts[0][..1] + parts[^1][..1]).ToUpper()
+            };
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!await Auth.EnsureLoggedInAsync()) return;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        try
+        {
+            profile = await Api.GetAsync<ProfileDto>("api/account/profile");
+            if (profile != null)
+                profileForm = new ProfileForm { FullName = profile.FullName, PhoneNumber = profile.PhoneNumber };
+        }
+        catch (ApiException ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private async Task SaveProfileAsync()
+    {
+        savingProfile = true;
+        profileSuccess = null;
+        profileError = null;
+        try
+        {
+            await Api.PutAsync("api/account/profile", new
+            {
+                fullName = profileForm.FullName.Trim(),
+                phoneNumber = string.IsNullOrWhiteSpace(profileForm.PhoneNumber) ? null : profileForm.PhoneNumber.Trim()
+            });
+            await LoadAsync();
+            await Auth.RefreshAsync(); // updates the name shown in the top bar
+            profileSuccess = "Profile updated.";
+        }
+        catch (ApiException ex)
+        {
+            profileError = ex.Message;
+        }
+        finally
+        {
+            savingProfile = false;
+        }
+    }
+
+    private async Task ChangePasswordAsync()
+    {
+        changingPassword = true;
+        passwordSuccess = null;
+        passwordError = null;
+        try
+        {
+            await Api.PostAsync("api/account/change-password", new
+            {
+                currentPassword = passwordForm.CurrentPassword,
+                newPassword = passwordForm.NewPassword
+            });
+            passwordForm = new ChangePasswordForm();
+            passwordSuccess = "Password changed.";
+        }
+        catch (ApiException ex)
+        {
+            passwordError = ex.Message; // e.g. wrong current password or weak new password
+        }
+        finally
+        {
+            changingPassword = false;
+        }
+    }
+}

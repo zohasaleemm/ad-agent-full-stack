@@ -1,0 +1,294 @@
+@page "/reviews"
+@using AdAgent.App.Models
+@using AdAgent.App.Services
+@inject ApiClient Api
+@inject AuthService Auth
+@inject UiService Ui
+
+<PageHeader Title="Reviews">
+    <button class="btn btn-primary" @onclick="OpenAdd" disabled="@(campaigns.Count == 0)">
+        <i class="bi bi-plus-lg"></i> Add review
+    </button>
+</PageHeader>
+
+<AlertMessage Message="@success" Type="success" />
+<AlertMessage Message="@error" Type="danger" />
+
+@* Filters *@
+<div class="card shadow-sm mb-3">
+    <div class="card-body row g-3 align-items-end">
+        <div class="col-md-5">
+            <label class="form-label small text-muted mb-1">Campaign</label>
+            <select class="form-select" @bind="filterCampaign" @bind:after="LoadReviewsAsync">
+                <option value="">All campaigns</option>
+                @foreach (var c in campaigns)
+                {
+                    <option value="@c.Id">@c.Name</option>
+                }
+            </select>
+        </div>
+        <div class="col-md-3">
+            <label class="form-label small text-muted mb-1">Minimum rating</label>
+            <select class="form-select" @bind="filterMinRating" @bind:after="LoadReviewsAsync">
+                <option value="">Any rating</option>
+                @for (int i = 5; i >= 1; i--)
+                {
+                    <option value="@i">@($"{i} star{(i > 1 ? "s" : "")} & up")</option>
+                }
+            </select>
+        </div>
+        <div class="col-md-4 text-md-end">
+            @if (reviews.Count > 0)
+            {
+                <div class="fs-4 fw-bold">
+                    @AverageRating.ToString("0.0") <i class="bi bi-star-fill text-warning"></i>
+                </div>
+                <div class="small text-muted">@($"average of {reviews.Count} review{(reviews.Count == 1 ? "" : "s")}")</div>
+            }
+        </div>
+    </div>
+</div>
+
+@if (loading)
+{
+    <LoadingSpinner />
+}
+else if (campaigns.Count == 0)
+{
+    <div class="text-center text-muted py-5">
+        <i class="bi bi-megaphone fs-1 d-block mb-2"></i>
+        Create a campaign first, then you can add reviews for it.
+    </div>
+}
+else if (reviews.Count == 0)
+{
+    <div class="text-center text-muted py-5">
+        <i class="bi bi-chat-square-text fs-1 d-block mb-2"></i>
+        No reviews found.
+    </div>
+}
+else
+{
+    <div class="card shadow-sm">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th>Reviewer</th>
+                        <th>Rating</th>
+                        <th>Comment</th>
+                        <th>Campaign</th>
+                        <th>Date</th>
+                        <th class="text-end">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var r in reviews)
+                    {
+                        <tr>
+                            <td class="fw-semibold"><i class="bi bi-person-circle text-secondary me-1"></i> @r.ReviewerName</td>
+                            <td class="text-nowrap">
+                                @for (int i = 1; i <= 5; i++)
+                                {
+                                    <i class="bi @(i <= r.Rating ? "bi-star-fill text-warning" : "bi-star text-muted")"></i>
+                                }
+                            </td>
+                            <td class="text-muted" style="max-width: 360px;">@(string.IsNullOrWhiteSpace(r.Comment) ? "—" : r.Comment)</td>
+                            <td><span class="badge bg-light text-dark border">@r.CampaignName</span></td>
+                            <td class="text-nowrap small">@r.ReviewDate.ToString("dd MMM yyyy")</td>
+                            <td class="text-end text-nowrap">
+                                <button class="btn btn-sm btn-outline-primary me-1" title="Edit" @onclick="() => OpenEdit(r)"><i class="bi bi-pencil"></i></button>
+                                <button class="btn btn-sm btn-outline-danger" title="Delete" @onclick="() => DeleteAsync(r)"><i class="bi bi-trash"></i></button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
+
+<ModalDialog Title="@(editingId == null ? "Add review" : "Edit review")" Show="@showModal" OnClose="CloseModal">
+    <AlertMessage Message="@formError" Type="danger" />
+    <EditForm Model="form" OnValidSubmit="SaveAsync">
+        <DataAnnotationsValidator />
+        <div class="mb-3">
+            <label class="form-label">Campaign</label>
+            <InputSelect class="form-select" @bind-Value="form.CampaignId" disabled="@(editingId != null)">
+                <option value="0">-- Select a campaign --</option>
+                @foreach (var c in campaigns)
+                {
+                    <option value="@c.Id">@c.Name</option>
+                }
+            </InputSelect>
+            <ValidationMessage For="() => form.CampaignId" />
+        </div>
+        <div class="mb-3">
+            <label class="form-label">Reviewer name</label>
+            <InputText class="form-control" @bind-Value="form.ReviewerName" placeholder="e.g. Ayesha" />
+            <ValidationMessage For="() => form.ReviewerName" />
+        </div>
+        <div class="mb-3">
+            <label class="form-label d-block">Rating</label>
+            @for (int i = 1; i <= 5; i++)
+            {
+                var star = i;
+                <button type="button" class="btn btn-link p-0 me-1 fs-4" title="@star star(s)" @onclick="() => form.Rating = star">
+                    <i class="bi @(star <= form.Rating ? "bi-star-fill text-warning" : "bi-star text-muted")"></i>
+                </button>
+            }
+            <span class="ms-2 text-muted">@form.Rating / 5</span>
+            <ValidationMessage For="() => form.Rating" />
+        </div>
+        <div class="mb-3">
+            <label class="form-label">Comment</label>
+            <InputTextArea class="form-control" rows="3" @bind-Value="form.Comment" />
+            <ValidationMessage For="() => form.Comment" />
+        </div>
+        <div class="d-flex justify-content-end gap-2">
+            <button type="button" class="btn btn-outline-secondary" @onclick="CloseModal">Cancel</button>
+            <button type="submit" class="btn btn-primary" disabled="@saving">@(saving ? "Saving..." : "Save")</button>
+        </div>
+    </EditForm>
+</ModalDialog>
+
+@code {
+    // Optional filter from other screens, e.g. /reviews?campaignId=5
+    [SupplyParameterFromQuery] public int? CampaignId { get; set; }
+
+    private List<ReviewDto> reviews = new();
+    private List<LookupItem> campaigns = new();
+    private ReviewForm form = new();
+    private int? editingId;
+    private string filterCampaign = "";
+    private string filterMinRating = "";
+    private bool loading = true;
+    private bool showModal;
+    private bool saving;
+    private string? error;
+    private string? success;
+    private string? formError;
+
+    private double AverageRating => reviews.Count == 0 ? 0 : reviews.Average(r => r.Rating);
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!await Auth.EnsureLoggedInAsync()) return;
+        if (CampaignId.HasValue) filterCampaign = CampaignId.Value.ToString();
+
+        try
+        {
+            campaigns = await Api.GetAsync<List<LookupItem>>("api/campaigns") ?? new();
+        }
+        catch (ApiException ex)
+        {
+            error = ex.Message;
+        }
+
+        await LoadReviewsAsync();
+    }
+
+    private async Task LoadReviewsAsync()
+    {
+        loading = true;
+        try
+        {
+            var query = new List<string>();
+            if (!string.IsNullOrEmpty(filterCampaign)) query.Add($"campaignId={filterCampaign}");
+            if (!string.IsNullOrEmpty(filterMinRating)) query.Add($"minRating={filterMinRating}");
+            var url = "api/reviews" + (query.Count > 0 ? "?" + string.Join("&", query) : "");
+
+            reviews = await Api.GetAsync<List<ReviewDto>>(url) ?? new();
+        }
+        catch (ApiException ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private void OpenAdd()
+    {
+        editingId = null;
+        form = new ReviewForm();
+        if (int.TryParse(filterCampaign, out var cid)) form.CampaignId = cid;
+        formError = null;
+        showModal = true;
+    }
+
+    private void OpenEdit(ReviewDto r)
+    {
+        editingId = r.Id;
+        form = new ReviewForm
+        {
+            ReviewerName = r.ReviewerName,
+            Rating = r.Rating,
+            Comment = r.Comment,
+            CampaignId = r.CampaignId
+        };
+        formError = null;
+        showModal = true;
+    }
+
+    private void CloseModal() => showModal = false;
+
+    private async Task SaveAsync()
+    {
+        saving = true;
+        formError = null;
+        try
+        {
+            var body = new
+            {
+                reviewerName = form.ReviewerName.Trim(),
+                rating = form.Rating,
+                comment = string.IsNullOrWhiteSpace(form.Comment) ? null : form.Comment.Trim(),
+                campaignId = form.CampaignId
+            };
+
+            if (editingId == null)
+            {
+                await Api.PostAsync("api/reviews", body);
+                success = "Review added.";
+            }
+            else
+            {
+                await Api.PutAsync($"api/reviews/{editingId}", body);
+                success = "Review updated.";
+            }
+
+            error = null;
+            showModal = false;
+            await LoadReviewsAsync();
+        }
+        catch (ApiException ex)
+        {
+            formError = ex.Message;
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+
+    private async Task DeleteAsync(ReviewDto r)
+    {
+        if (!await Ui.ConfirmAsync("Delete review", $"Delete the review by {r.ReviewerName}? This cannot be undone.")) return;
+
+        success = null;
+        error = null;
+        try
+        {
+            await Api.DeleteAsync($"api/reviews/{r.Id}");
+            success = "Review deleted.";
+            await LoadReviewsAsync();
+        }
+        catch (ApiException ex)
+        {
+            error = ex.Message;
+        }
+    }
+}
