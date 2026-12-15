@@ -1,0 +1,317 @@
+@page "/visual-ads"
+@using System.Net.Http.Headers
+@inject ApiClient Api
+@inject AuthService Auth
+@inject UiService Ui
+
+<PageHeader Title="Visual Ads">
+    <button class="btn btn-primary" @onclick="OpenAdd"><i class="bi bi-cloud-upload"></i> Upload ad</button>
+</PageHeader>
+
+<AlertMessage Message="@error" Type="danger" />
+<AlertMessage Message="@success" Type="success" />
+
+<div class="row g-2 mb-3">
+    <div class="col-md-4">
+        <select class="form-select" value="@(CampaignId?.ToString() ?? "")" @onchange="OnCampaignFilterChanged">
+            <option value="">All campaigns</option>
+            @foreach (var c in campaigns)
+            {
+                <option value="@c.Id">@c.Name</option>
+            }
+        </select>
+    </div>
+</div>
+
+@if (loading)
+{
+    <LoadingSpinner />
+}
+else if (ads.Count == 0)
+{
+    <div class="text-center text-muted py-5">
+        <i class="bi bi-images fs-1"></i>
+        <p class="mt-2">No visual ads yet. Upload your first image.</p>
+    </div>
+}
+else
+{
+    <div class="row g-3">
+        @foreach (var ad in ads)
+        {
+            <div class="col-sm-6 col-lg-4 col-xl-3">
+                <div class="card h-100 shadow-sm">
+                    <img src="@Api.ImageUrl(ad.FilePath)" alt="@ad.Title" class="card-img-top"
+                         style="height:180px;object-fit:cover;cursor:pointer"
+                         @onclick="() => viewing = ad" />
+                    <div class="card-body">
+                        <h6 class="card-title mb-1">@ad.Title</h6>
+                        <div class="small text-muted mb-1">@ad.CampaignName</div>
+                        @if (!string.IsNullOrWhiteSpace(ad.Description))
+                        {
+                            <p class="card-text small">@ad.Description</p>
+                        }
+                    </div>
+                    <div class="card-footer d-flex justify-content-between align-items-center bg-white">
+                        <small class="text-muted">@ad.UploadedAt.ToString("dd MMM yyyy")</small>
+                        <div class="text-nowrap">
+                            <button class="btn btn-sm btn-outline-secondary" @onclick="() => OpenEdit(ad)">
+                                <i class="bi bi-pencil"></i>
+                            </button>
+                            <button class="btn btn-sm btn-outline-danger" @onclick="() => DeleteAsync(ad)">
+                                <i class="bi bi-trash"></i>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        }
+    </div>
+}
+
+<ModalDialog Title="@(form.Id == 0 ? "Upload visual ad" : "Edit visual ad")" Show="@showModal" OnClose="CloseModal">
+    <EditForm Model="form" OnValidSubmit="SaveAsync">
+        <DataAnnotationsValidator />
+        <AlertMessage Message="@modalError" Type="danger" />
+
+        <div class="mb-3">
+            <label class="form-label">Title</label>
+            <InputText class="form-control" @bind-Value="form.Title" />
+            <ValidationMessage For="() => form.Title" />
+        </div>
+        <div class="mb-3">
+            <label class="form-label">Description</label>
+            <InputTextArea class="form-control" rows="2" @bind-Value="form.Description" />
+            <ValidationMessage For="() => form.Description" />
+        </div>
+        <div class="mb-3">
+            <label class="form-label">Campaign</label>
+            <InputSelect class="form-select" @bind-Value="form.CampaignId">
+                <option value="0">Select a campaign...</option>
+                @foreach (var c in campaigns)
+                {
+                    <option value="@c.Id">@c.Name</option>
+                }
+            </InputSelect>
+            <ValidationMessage For="() => form.CampaignId" />
+        </div>
+        <div class="mb-3">
+            <label class="form-label">Image @(form.Id == 0 ? "" : "(optional, keeps the current image if empty)")</label>
+            <InputFile class="form-control" accept=".jpg,.jpeg,.png,.gif,.webp" OnChange="OnFileSelected" />
+            <div class="form-text">JPG, PNG, GIF or WEBP, up to 5 MB.</div>
+            @if (!string.IsNullOrEmpty(fileError))
+            {
+                <div class="text-danger small mt-1">@fileError</div>
+            }
+        </div>
+        @if (!string.IsNullOrEmpty(previewUrl))
+        {
+            <div class="mb-3 text-center">
+                <img src="@previewUrl" alt="Preview" class="img-fluid rounded border" style="max-height:220px" />
+            </div>
+        }
+        else if (!string.IsNullOrEmpty(currentImagePath))
+        {
+            <div class="mb-3 text-center">
+                <img src="@Api.ImageUrl(currentImagePath)" alt="Current image" class="img-fluid rounded border" style="max-height:220px" />
+            </div>
+        }
+
+        <div class="d-flex justify-content-end gap-2">
+            <button type="button" class="btn btn-light" @onclick="CloseModal">Cancel</button>
+            <button type="submit" class="btn btn-primary" disabled="@saving">
+                @(saving ? "Saving..." : "Save")
+            </button>
+        </div>
+    </EditForm>
+</ModalDialog>
+
+<ModalDialog Title="@(viewing?.Title ?? "")" Show="@(viewing != null)" OnClose="CloseViewer">
+    @if (viewing != null)
+    {
+        <img src="@Api.ImageUrl(viewing.FilePath)" alt="@viewing.Title" class="img-fluid rounded" />
+        @if (!string.IsNullOrWhiteSpace(viewing.Description))
+        {
+            <p class="mt-3 mb-0">@viewing.Description</p>
+        }
+    }
+</ModalDialog>
+
+@code {
+    [Parameter] [SupplyParameterFromQuery] public int? CampaignId { get; set; }
+
+    private const long MaxBytes = 5 * 1024 * 1024;
+    private static readonly string[] AllowedExtensions = { ".jpg", ".jpeg", ".png", ".gif", ".webp" };
+
+    private List<VisualAdDto> ads = new();
+    private List<LookupItem> campaigns = new();
+    private VisualAdForm form = new();
+    private VisualAdDto? viewing;
+    private IBrowserFile? file;
+    private string? previewUrl;
+    private string? currentImagePath;
+    private string? fileError;
+    private bool loading = true;
+    private bool saving;
+    private bool showModal;
+    private string? error;
+    private string? success;
+    private string? modalError;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!await Auth.EnsureLoggedInAsync()) return;
+        try
+        {
+            campaigns = await Api.GetAsync<List<LookupItem>>("api/campaigns") ?? new();
+            await LoadAsync();
+        }
+        catch (ApiException ex) { error = ex.Message; }
+        finally { loading = false; }
+    }
+
+    private async Task LoadAsync()
+    {
+        var url = CampaignId.HasValue ? $"api/visualads?campaignId={CampaignId}" : "api/visualads";
+        try { ads = await Api.GetAsync<List<VisualAdDto>>(url) ?? new(); }
+        catch (ApiException ex) { error = ex.Message; }
+    }
+
+    private async Task OnCampaignFilterChanged(ChangeEventArgs e)
+    {
+        CampaignId = int.TryParse(e.Value?.ToString(), out var id) ? id : null;
+        error = success = null;
+        loading = true;
+        await LoadAsync();
+        loading = false;
+    }
+
+    private void ResetFile()
+    {
+        file = null;
+        previewUrl = null;
+        fileError = null;
+    }
+
+    private void OpenAdd()
+    {
+        form = new VisualAdForm { CampaignId = CampaignId ?? 0 };
+        currentImagePath = null;
+        ResetFile();
+        modalError = null;
+        showModal = true;
+    }
+
+    private void OpenEdit(VisualAdDto ad)
+    {
+        form = new VisualAdForm
+        {
+            Id = ad.Id,
+            Title = ad.Title,
+            Description = ad.Description,
+            CampaignId = ad.CampaignId
+        };
+        currentImagePath = ad.FilePath;
+        ResetFile();
+        modalError = null;
+        showModal = true;
+    }
+
+    private void CloseModal() => showModal = false;
+    private void CloseViewer() => viewing = null;
+
+    private static string ContentTypeFor(IBrowserFile f)
+    {
+        if (!string.IsNullOrWhiteSpace(f.ContentType)) return f.ContentType;
+        return Path.GetExtension(f.Name).ToLowerInvariant() switch
+        {
+            ".png" => "image/png",
+            ".gif" => "image/gif",
+            ".webp" => "image/webp",
+            _ => "image/jpeg"
+        };
+    }
+
+    private async Task OnFileSelected(InputFileChangeEventArgs e)
+    {
+        ResetFile();
+        var selected = e.File;
+
+        var ext = Path.GetExtension(selected.Name).ToLowerInvariant();
+        if (!AllowedExtensions.Contains(ext))
+        {
+            fileError = "Only JPG, PNG, GIF or WEBP images are allowed.";
+            return;
+        }
+        if (selected.Size > MaxBytes)
+        {
+            fileError = "Image must be 5 MB or smaller.";
+            return;
+        }
+
+        try
+        {
+            await using var stream = selected.OpenReadStream(MaxBytes);
+            using var ms = new MemoryStream();
+            await stream.CopyToAsync(ms);
+            previewUrl = $"data:{ContentTypeFor(selected)};base64,{Convert.ToBase64String(ms.ToArray())}";
+            file = selected;
+        }
+        catch (IOException)
+        {
+            fileError = "Could not read this file. Try another image.";
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        modalError = null;
+        var isNew = form.Id == 0;
+
+        if (isNew && file == null)
+        {
+            fileError = "Please choose an image.";
+            return;
+        }
+
+        saving = true;
+        try
+        {
+            using var content = new MultipartFormDataContent();
+            content.Add(new StringContent(form.Title), "Title");
+            content.Add(new StringContent(form.Description ?? string.Empty), "Description");
+            content.Add(new StringContent(form.CampaignId.ToString()), "CampaignId");
+
+            if (file != null)
+            {
+                var imageContent = new StreamContent(file.OpenReadStream(MaxBytes));
+                imageContent.Headers.ContentType = new MediaTypeHeaderValue(ContentTypeFor(file));
+                content.Add(imageContent, "Image", file.Name);
+            }
+
+            if (isNew) await Api.UploadAsync<object>("api/visualads", content, HttpMethod.Post);
+            else await Api.UploadAsync<object>($"api/visualads/{form.Id}", content, HttpMethod.Put);
+
+            showModal = false;
+            error = null;
+            success = isNew ? "Ad uploaded." : "Ad updated.";
+            await LoadAsync();
+        }
+        catch (ApiException ex) { modalError = ex.Message; }
+        catch (IOException) { modalError = "Could not read the selected image. Choose it again."; }
+        finally { saving = false; }
+    }
+
+    private async Task DeleteAsync(VisualAdDto ad)
+    {
+        if (!await Ui.ConfirmAsync("Delete visual ad", $"Delete \"{ad.Title}\"? The image file will be removed.")) return;
+        try
+        {
+            await Api.DeleteAsync($"api/visualads/{ad.Id}");
+            error = null;
+            success = "Ad deleted.";
+            await LoadAsync();
+        }
+        catch (ApiException ex) { error = ex.Message; success = null; }
+    }
+}
