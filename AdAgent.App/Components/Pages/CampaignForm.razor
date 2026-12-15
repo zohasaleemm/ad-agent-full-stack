@@ -1,0 +1,391 @@
+@page "/campaigns/new"
+@page "/campaigns/edit/{Id:int}"
+@implements IAsyncDisposable
+@inject ApiClient Api
+@inject AuthService Auth
+@inject UiService Ui
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+
+<PageHeader Title="@(IsEdit ? "Edit Campaign" : "New Campaign")">
+    <button class="btn btn-outline-secondary" @onclick="Cancel"><i class="bi bi-arrow-left"></i> Back</button>
+</PageHeader>
+
+<AlertMessage Message="@error" Type="danger" />
+
+@if (loading)
+{
+    <LoadingSpinner Text="Loading form..." />
+}
+else if (notFound)
+{
+    <div class="text-center text-muted py-5">
+        <i class="bi bi-search fs-1 d-block mb-2"></i>
+        Campaign not found, or you do not have access to it.
+        <div class="mt-3"><a href="campaigns" class="btn btn-outline-primary">Back to campaigns</a></div>
+    </div>
+}
+else
+{
+    <EditForm Model="form" OnValidSubmit="SaveAsync">
+        <DataAnnotationsValidator />
+
+        <div class="row g-3">
+            @* Campaign details *@
+            <div class="col-lg-6">
+                <div class="card shadow-sm h-100">
+                    <div class="card-header bg-white fw-semibold"><i class="bi bi-megaphone me-1"></i> Campaign details</div>
+                    <div class="card-body">
+                        <div class="mb-3">
+                            <label class="form-label">Campaign name <span class="text-danger">*</span></label>
+                            <InputText class="form-control" @bind-Value="form.Name" placeholder="e.g. Winter Shawl Sale" />
+                            <ValidationMessage For="() => form.Name" />
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Product name <span class="text-danger">*</span></label>
+                            <InputText class="form-control" @bind-Value="form.ProductName" placeholder="e.g. Pashmina Shawl" />
+                            <ValidationMessage For="() => form.ProductName" />
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Target audience</label>
+                            <InputText class="form-control" @bind-Value="form.TargetAudience" placeholder="e.g. Women 25-45 in Islamabad" />
+                            <ValidationMessage For="() => form.TargetAudience" />
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Goal</label>
+                            <InputTextArea class="form-control" rows="2" @bind-Value="form.Goal" placeholder="What should this campaign achieve?" />
+                            <ValidationMessage For="() => form.Goal" />
+                        </div>
+                        <div class="row g-2">
+                            <div class="col-sm-6 mb-3">
+                                <label class="form-label">Category <span class="text-danger">*</span></label>
+                                <InputSelect class="form-select" @bind-Value="form.CategoryId">
+                                    <option value="0">-- Select category --</option>
+                                    @foreach (var c in categories)
+                                    {
+                                        <option value="@c.Id">@c.Name</option>
+                                    }
+                                </InputSelect>
+                                <ValidationMessage For="() => form.CategoryId" />
+                            </div>
+                            <div class="col-sm-6 mb-3">
+                                <label class="form-label">Status</label>
+                                <InputSelect class="form-select" @bind-Value="form.Status">
+                                    @foreach (var s in CampaignStatuses.All)
+                                    {
+                                        <option value="@s">@s</option>
+                                    }
+                                </InputSelect>
+                            </div>
+                        </div>
+                        <div class="row g-2">
+                            <div class="col-sm-4 mb-3">
+                                <label class="form-label">Price (PKR)</label>
+                                <InputNumber class="form-control" @bind-Value="form.Price" min="0" />
+                                <ValidationMessage For="() => form.Price" />
+                            </div>
+                            <div class="col-sm-4 mb-3">
+                                <label class="form-label">Start date</label>
+                                <InputDate class="form-control" @bind-Value="form.StartDate" />
+                                <ValidationMessage For="() => form.StartDate" />
+                            </div>
+                            <div class="col-sm-4 mb-3">
+                                <label class="form-label">End date</label>
+                                <InputDate class="form-control" @bind-Value="form.EndDate" />
+                                <ValidationMessage For="() => form.EndDate" />
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            @* Target location *@
+            <div class="col-lg-6">
+                <div class="card shadow-sm h-100">
+                    <div class="card-header bg-white fw-semibold"><i class="bi bi-geo-alt me-1"></i> Target location</div>
+                    <div class="card-body">
+                        <InputRadioGroup @bind-Value="form.LocationMode" @bind-Value:after="OnLocationModeChanged">
+                            <div class="d-flex flex-wrap gap-3 mb-3">
+                                <div class="form-check">
+                                    <InputRadio class="form-check-input" id="locNone" Value="CampaignLocationMode.None" />
+                                    <label class="form-check-label" for="locNone">No location</label>
+                                </div>
+                                <div class="form-check">
+                                    <InputRadio class="form-check-input" id="locExisting" Value="CampaignLocationMode.Existing" />
+                                    <label class="form-check-label" for="locExisting">Existing location</label>
+                                </div>
+                                <div class="form-check">
+                                    <InputRadio class="form-check-input" id="locNew" Value="CampaignLocationMode.New" />
+                                    <label class="form-check-label" for="locNew">New place @(mapAvailable ? "on the map" : "")</label>
+                                </div>
+                            </div>
+                        </InputRadioGroup>
+
+                        @if (form.LocationMode == CampaignLocationMode.Existing)
+                        {
+                            @if (locations.Count == 0)
+                            {
+                                <div class="text-muted small">No saved locations yet. Choose <strong>New place</strong> instead.</div>
+                            }
+                            else
+                            {
+                                <InputSelect class="form-select" @bind-Value="form.LocationId">
+                                    <option value="">-- Select location --</option>
+                                    @foreach (var l in locations)
+                                    {
+                                        <option value="@l.Id">@l.Label</option>
+                                    }
+                                </InputSelect>
+                                <ValidationMessage For="() => form.LocationId" />
+                            }
+                        }
+                        else if (form.LocationMode == CampaignLocationMode.New)
+                        {
+                            @if (mapAvailable)
+                            {
+                                <div class="form-text mb-2">
+                                    <i class="bi bi-hand-index"></i> Search for a place, or click the map. Drag the marker to adjust it.
+                                </div>
+                                <div id="@pickerId" class="rounded border mb-3" style="height: 320px;"></div>
+                            }
+                            else
+                            {
+                                <div class="alert alert-warning small py-2">
+                                    <i class="bi bi-exclamation-circle-fill"></i>
+                                    Google Maps is not available (@mapMessage). Enter the location details manually.
+                                </div>
+                            }
+
+                            <div class="row g-2">
+                                <div class="col-sm-7 mb-2">
+                                    <label class="form-label small mb-1">Location name</label>
+                                    <InputText class="form-control form-control-sm" @bind-Value="form.LocationName" placeholder="e.g. F-7 Markaz" />
+                                    <ValidationMessage For="() => form.LocationName" />
+                                </div>
+                                <div class="col-sm-5 mb-2">
+                                    <label class="form-label small mb-1">City</label>
+                                    <InputText class="form-control form-control-sm" @bind-Value="form.City" placeholder="e.g. Islamabad" />
+                                </div>
+                                <div class="col-6">
+                                    <label class="form-label small mb-1">Latitude</label>
+                                    <InputNumber class="form-control form-control-sm" @bind-Value="form.Latitude" @bind-Value:after="MovePickerMarker" step="any" />
+                                    <ValidationMessage For="() => form.Latitude" />
+                                </div>
+                                <div class="col-6">
+                                    <label class="form-label small mb-1">Longitude</label>
+                                    <InputNumber class="form-control form-control-sm" @bind-Value="form.Longitude" @bind-Value:after="MovePickerMarker" step="any" />
+                                    <ValidationMessage For="() => form.Longitude" />
+                                </div>
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="text-muted small">This campaign has no target location.</div>
+                        }
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="d-flex justify-content-end gap-2 mt-3">
+            <button type="button" class="btn btn-outline-secondary" @onclick="Cancel">Cancel</button>
+            <button type="submit" class="btn btn-primary" disabled="@saving">
+                <i class="bi bi-check-lg"></i> @(saving ? "Saving..." : IsEdit ? "Save changes" : "Create campaign")
+            </button>
+        </div>
+    </EditForm>
+}
+
+@code {
+    [Parameter] public int? Id { get; set; }
+
+    private bool IsEdit => Id.HasValue;
+
+    private CampaignFormModel form = new();
+    private List<LookupItem> categories = new();
+    private List<LocationDto> locations = new();
+    private MapsConfig maps = new();
+    private bool mapAvailable;
+    private string mapMessage = "no API key is set";
+    private bool pickerNeedsInit;
+    private readonly string pickerId = "campaign-picker-" + Guid.NewGuid().ToString("N")[..8];
+    private DotNetObjectReference<CampaignForm>? selfRef;
+
+    private bool loading = true;
+    private bool notFound;
+    private bool saving;
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!await Auth.EnsureLoggedInAsync()) return;
+
+        try
+        {
+            categories = await Api.GetAsync<List<LookupItem>>("api/categories") ?? new();
+            locations = await Api.GetAsync<List<LocationDto>>("api/locations") ?? new();
+
+            try
+            {
+                maps = await Api.GetAsync<MapsConfig>("api/locations/maps-config") ?? new();
+            }
+            catch (ApiException)
+            {
+                maps = new(); // no key -> manual fallback
+            }
+            mapAvailable = maps.HasKey;
+
+            if (IsEdit)
+            {
+                await LoadCampaignAsync();
+            }
+        }
+        catch (ApiException ex)
+        {
+            if (ex.StatusCode == 404) notFound = true;
+            else error = ex.Message;
+        }
+        finally
+        {
+            loading = false;
+        }
+
+        pickerNeedsInit = form.LocationMode == CampaignLocationMode.New;
+    }
+
+    private async Task LoadCampaignAsync()
+    {
+        var c = await Api.GetAsync<CampaignDetailsDto>($"api/campaigns/{Id}");
+        if (c == null)
+        {
+            notFound = true;
+            return;
+        }
+
+        form = new CampaignFormModel
+        {
+            Name = c.Name,
+            ProductName = c.ProductName,
+            TargetAudience = c.TargetAudience,
+            Goal = c.Goal,
+            Price = c.Price,
+            StartDate = c.StartDate,
+            EndDate = c.EndDate,
+            Status = c.Status,
+            CategoryId = c.CategoryId,
+            LocationMode = c.LocationId.HasValue ? CampaignLocationMode.Existing : CampaignLocationMode.None,
+            LocationId = c.LocationId
+        };
+
+        // Make sure the campaign's own location is in the dropdown.
+        if (c.Location != null && locations.All(l => l.Id != c.Location.Id))
+            locations.Add(c.Location);
+    }
+
+    private void OnLocationModeChanged()
+    {
+        if (form.LocationMode == CampaignLocationMode.New && mapAvailable)
+            pickerNeedsInit = true; // the map div appears on the next render
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!pickerNeedsInit || !mapAvailable || loading) return;
+        pickerNeedsInit = false;
+
+        selfRef ??= DotNetObjectReference.Create(this);
+        bool ok;
+        try
+        {
+            ok = await JS.InvokeAsync<bool>("adMaps.initPicker", pickerId, maps.ApiKey,
+                form.Latitude, form.Longitude, selfRef);
+        }
+        catch (JSException)
+        {
+            ok = false;
+        }
+
+        if (!ok)
+        {
+            mapAvailable = false;
+            mapMessage = "the map could not be loaded";
+            StateHasChanged();
+        }
+    }
+
+    // Called from maps.js when the user clicks the map, drags the marker or searches a place.
+    [JSInvokable]
+    public async Task OnLocationPicked(double lat, double lng, string name, string city)
+    {
+        form.Latitude = lat;
+        form.Longitude = lng;
+        form.LocationName = name;
+        if (!string.IsNullOrWhiteSpace(city)) form.City = city;
+        await InvokeAsync(StateHasChanged);
+    }
+
+    // Called from maps.js when Google rejects the API key.
+    [JSInvokable]
+    public async Task OnMapFailed()
+    {
+        mapAvailable = false;
+        mapMessage = "the API key was rejected by Google";
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task MovePickerMarker()
+    {
+        if (!mapAvailable || form.Latitude == null || form.Longitude == null) return;
+        try
+        {
+            await JS.InvokeAsync<bool>("adMaps.setPoint", pickerId, form.Latitude, form.Longitude);
+        }
+        catch (JSException)
+        {
+            // map not ready - the typed values are still saved
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        saving = true;
+        error = null;
+        try
+        {
+            int campaignId;
+            if (IsEdit)
+            {
+                await Api.PutAsync($"api/campaigns/{Id}", form.ToRequest());
+                campaignId = Id!.Value;
+            }
+            else
+            {
+                var created = await Api.PostAsync<LookupItem>("api/campaigns", form.ToRequest());
+                campaignId = created?.Id ?? 0;
+            }
+
+            Nav.NavigateTo(campaignId > 0 ? $"/campaigns/{campaignId}" : "/campaigns");
+        }
+        catch (ApiException ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+
+    private void Cancel() => Nav.NavigateTo(IsEdit ? $"/campaigns/{Id}" : "/campaigns");
+
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("adMaps.dispose", pickerId);
+        }
+        catch (JSDisconnectedException) { }
+        catch (JSException) { }
+        selfRef?.Dispose();
+    }
+}
