@@ -25,8 +25,10 @@ else
         <button class="btn btn-outline-secondary" @onclick='() => Nav.NavigateTo("/campaigns")'><i class="bi bi-arrow-left"></i> Campaigns</button>
         <button class="btn btn-outline-primary" @onclick='() => Nav.NavigateTo($"/campaigns/edit/{Id}")'><i class="bi bi-pencil"></i> Edit</button>
         <button class="btn btn-outline-danger" @onclick="DeleteAsync"><i class="bi bi-trash"></i> Delete</button>
+        <button class="btn btn-primary" @onclick="OpenAiAsync"><i class="bi bi-stars"></i> Generate with AI</button>
     </PageHeader>
 
+    <AlertMessage Message="@success" Type="success" />
     <AlertMessage Message="@error" Type="danger" />
 
     @* Info cards *@
@@ -282,6 +284,120 @@ else
             }
         </div>
     </div>
+
+    @* AI content generator (Google Gemini through POST api/ai/generate) *@
+    <ModalDialog Title="Generate content with AI" Show="@showAi" OnClose="() => showAi = false" Size="modal-lg">
+        <AlertMessage Message="@aiError" Type="danger" />
+        @if (aiLoading)
+        {
+            <LoadingSpinner Text="Loading..." />
+        }
+        else if (!aiEnabled)
+        {
+            <div class="alert alert-warning mb-0">
+                <i class="bi bi-exclamation-circle-fill"></i>
+                AI is not set up yet. Add a Gemini API key (<code>Gemini:ApiKey</code>) to the backend's <code>appsettings.json</code> and restart the backend.
+            </div>
+        }
+        else
+        {
+            <div class="row g-2 mb-3">
+                <div class="col-md-4">
+                    <label class="form-label small mb-1">Platform</label>
+                    <select class="form-select" @bind="aiForm.PlatformId">
+                        <option value="0">Any platform</option>
+                        @foreach (var p in platforms)
+                        {
+                            <option value="@p.Id">@p.Name</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label small mb-1">Tone</label>
+                    <select class="form-select" @bind="aiForm.Tone">
+                        @foreach (var t in AiOptions.Tones)
+                        {
+                            <option value="@t">@t</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label small mb-1">Language</label>
+                    <select class="form-select" @bind="aiForm.Language">
+                        @foreach (var l in AiOptions.Languages)
+                        {
+                            <option value="@l">@l</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-12">
+                    <label class="form-label small mb-1">Extra instructions (optional)</label>
+                    <input class="form-control" maxlength="500" placeholder="e.g. mention free delivery in Islamabad" @bind="aiForm.Instructions" />
+                </div>
+            </div>
+
+            <button class="btn btn-primary" @onclick="GenerateAsync" disabled="@generating">
+                @if (generating)
+                {
+                    <span class="spinner-border spinner-border-sm me-1"></span><span>Generating...</span>
+                }
+                else
+                {
+                    <span><i class="bi bi-stars"></i> @(aiResult == null ? "Generate" : "Generate again")</span>
+                }
+            </button>
+
+            @if (aiResult != null)
+            {
+                <hr />
+                <div class="small text-muted mb-2">Written by @aiResult.Model. Check and edit it before saving.</div>
+                <div class="mb-2">
+                    <label class="form-label small mb-1">Headline</label>
+                    <input class="form-control" maxlength="200" @bind="aiResult.Headline" />
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small mb-1">Caption</label>
+                    <textarea class="form-control" rows="2" maxlength="2000" @bind="aiResult.Caption"></textarea>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small mb-1">Description</label>
+                    <textarea class="form-control" rows="3" maxlength="4000" @bind="aiResult.Description"></textarea>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small mb-1">Hashtags</label>
+                    <input class="form-control" maxlength="500" @bind="aiResult.Hashtags" />
+                </div>
+                <div class="mb-3">
+                    <label class="form-label small mb-1">WhatsApp message</label>
+                    <textarea class="form-control" rows="3" maxlength="4000" @bind="aiResult.WhatsAppMessage"></textarea>
+                </div>
+
+                <div class="border rounded p-3 bg-light">
+                    <div class="row g-2 align-items-end">
+                        <div class="col-md-6">
+                            <label class="form-label small mb-1">Save the content into variant</label>
+                            <select class="form-select" @bind="aiVariantId">
+                                @foreach (var v in campaign.Variants)
+                                {
+                                    <option value="@v.Id">@v.VariantName</option>
+                                }
+                                <option value="0">+ New variant "AI generated"</option>
+                            </select>
+                        </div>
+                        <div class="col-md-6 d-flex flex-wrap gap-2">
+                            <button class="btn btn-success" @onclick="SaveAsContentAsync" disabled="@aiSaving">
+                                <i class="bi bi-save"></i> Save as content
+                            </button>
+                            <button class="btn btn-outline-success" @onclick="SaveAsMessageAsync" disabled="@aiSaving">
+                                <i class="bi bi-whatsapp"></i> Save message
+                            </button>
+                        </div>
+                    </div>
+                    <div class="form-text">Content and messages need a platform; the message is saved for WhatsApp when that platform exists.</div>
+                </div>
+            }
+        }
+    </ModalDialog>
 }
 
 @code {
@@ -296,6 +412,20 @@ else
     private string tab = "variants";
     private bool loading = true;
     private string? error;
+    private string? success;
+
+    // AI content generator
+    private bool showAi;
+    private bool aiLoading;
+    private bool aiEnabled;
+    private bool aiChecked;
+    private bool generating;
+    private bool aiSaving;
+    private string? aiError;
+    private AiGenerateForm aiForm = new();
+    private AiContentResult? aiResult;
+    private int aiVariantId;
+    private List<LookupItem> platforms = new();
 
     private double AverageRating => campaign?.Reviews.Count > 0 ? campaign.Reviews.Average(r => r.Rating) : 0;
     private int Days => campaign == null ? 0 : (campaign.EndDate.Date - campaign.StartDate.Date).Days + 1;
@@ -387,6 +517,174 @@ else
             error = "Could not copy to the clipboard.";
         }
     }
+
+    // ---------- AI content generator ----------
+
+    private async Task OpenAiAsync()
+    {
+        showAi = true;
+        aiError = null;
+        aiVariantId = campaign?.Variants.FirstOrDefault()?.Id ?? 0;
+        if (aiChecked) return;
+
+        aiLoading = true;
+        try
+        {
+            aiEnabled = (await Api.GetAsync<AiStatus>("api/ai/status"))?.Enabled == true;
+            platforms = await Api.GetAsync<List<LookupItem>>("api/platforms") ?? new();
+            aiChecked = true;
+        }
+        catch (ApiException ex)
+        {
+            aiError = ex.Message;
+        }
+        finally
+        {
+            aiLoading = false;
+        }
+    }
+
+    private async Task GenerateAsync()
+    {
+        generating = true;
+        aiError = null;
+        try
+        {
+            aiResult = await Api.PostAsync<AiContentResult>("api/ai/generate", new
+            {
+                campaignId = Id,
+                platformId = aiForm.PlatformId > 0 ? aiForm.PlatformId : (int?)null,
+                tone = aiForm.Tone,
+                language = aiForm.Language,
+                instructions = string.IsNullOrWhiteSpace(aiForm.Instructions) ? null : aiForm.Instructions.Trim()
+            });
+            if (aiResult == null) aiError = "The AI returned nothing. Please try again.";
+        }
+        catch (ApiException ex)
+        {
+            aiError = ex.Message; // e.g. AI busy, key missing or wrong
+        }
+        finally
+        {
+            generating = false;
+        }
+    }
+
+    private async Task SaveAsContentAsync()
+    {
+        if (aiResult == null || campaign == null) return;
+        if (aiForm.PlatformId <= 0)
+        {
+            aiError = "Choose a platform first: a content item belongs to one platform.";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(aiResult.Headline))
+        {
+            aiError = "The headline cannot be empty.";
+            return;
+        }
+
+        aiSaving = true;
+        aiError = null;
+        try
+        {
+            var variantId = aiVariantId;
+            if (variantId <= 0)
+            {
+                var created = await Api.PostAsync<LookupItem>("api/campaignvariants", new
+                {
+                    variantName = "AI generated",
+                    description = $"Created with AI on {DateTime.Now:dd MMM yyyy}",
+                    campaignId = Id
+                });
+                variantId = created?.Id ?? 0;
+            }
+
+            await Api.PostAsync("api/contents", new
+            {
+                headline = aiResult.Headline.Trim(),
+                caption = NullIfEmpty(aiResult.Caption),
+                description = NullIfEmpty(aiResult.Description),
+                hashtags = NullIfEmpty(aiResult.Hashtags),
+                language = aiForm.Language,
+                tone = aiForm.Tone,
+                variantId,
+                platformId = aiForm.PlatformId
+            });
+
+            showAi = false;
+            success = "AI content saved. See it in the Variants tab.";
+            tab = "variants";
+            await RefreshCampaignAsync();
+        }
+        catch (ApiException ex)
+        {
+            aiError = ex.Message;
+        }
+        finally
+        {
+            aiSaving = false;
+        }
+    }
+
+    private async Task SaveAsMessageAsync()
+    {
+        if (aiResult == null) return;
+        var whatsApp = platforms.FirstOrDefault(p => p.Name.Equals("WhatsApp", StringComparison.OrdinalIgnoreCase));
+        var platformId = whatsApp?.Id ?? aiForm.PlatformId;
+        if (platformId <= 0)
+        {
+            aiError = "Choose a platform first: a message belongs to one platform.";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(aiResult.WhatsAppMessage))
+        {
+            aiError = "The WhatsApp message cannot be empty.";
+            return;
+        }
+
+        aiSaving = true;
+        aiError = null;
+        try
+        {
+            var title = string.IsNullOrWhiteSpace(aiResult.Headline) ? "AI message" : aiResult.Headline.Trim();
+            await Api.PostAsync("api/promotionalmessages", new
+            {
+                title = title.Length > 150 ? title[..150] : title,
+                messageText = aiResult.WhatsAppMessage.Trim(),
+                campaignId = Id,
+                platformId
+            });
+
+            showAi = false;
+            success = "AI message saved. See it in the Messages tab.";
+            tab = "messages";
+            await RefreshCampaignAsync();
+        }
+        catch (ApiException ex)
+        {
+            aiError = ex.Message;
+        }
+        finally
+        {
+            aiSaving = false;
+        }
+    }
+
+    // Reloads the tabs' data without the loading spinner (the map stays as it is).
+    private async Task RefreshCampaignAsync()
+    {
+        try
+        {
+            campaign = await Api.GetAsync<CampaignDetailsDto>($"api/campaigns/{Id}") ?? campaign;
+        }
+        catch (ApiException ex)
+        {
+            error = ex.Message;
+        }
+    }
+
+    private static string? NullIfEmpty(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
 
     private async Task DeleteAsync()
     {
