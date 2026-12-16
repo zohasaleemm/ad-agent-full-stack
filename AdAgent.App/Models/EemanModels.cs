@@ -263,3 +263,37 @@ public class LocationForm
         longitude = Longitude ?? 0
     };
 }
+
+// ---------- AI content (api/ai) ----------
+public class AiStatus
+{
+    public bool Enabled { get; set; }
+}
+
+public static class AiOptions
+{
+    // Same tones as the Contents screen.
+    public static readonly string[] Tones = { "Friendly", "Professional", "Warm", "Exciting", "Formal" };
+    public static readonly string[] Languages = { "English", "Urdu", "Roman Urdu" };
+}
+
+public class AiGenerateForm
+{
+    public int PlatformId { get; set; }
+    public string Tone { get; set; } = "Friendly";
+    public string Language { get; set; } = "English";
+
+    [StringLength(500)]
+    public string? Instructions { get; set; }
+}
+
+// Returned by POST api/ai/generate; the user can edit every field before saving.
+public class AiContentResult
+{
+    public string Headline { get; set; } = string.Empty;
+    public string Caption { get; set; } = string.Empty;
+    public string Description { get; set; } = string.Empty;
+    public string Hashtags { get; set; } = string.Empty;
+    public string WhatsAppMessage { get; set; } = string.Empty;
+    public string Model { get; set; } = string.Empty;
+}
