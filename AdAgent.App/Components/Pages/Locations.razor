@@ -26,7 +26,7 @@
                 {
                     <div class="text-center text-muted py-5 px-3">
                         <i class="bi bi-map fs-1 d-block mb-2"></i>
-                        Google Maps is not available (@mapMessage).<br />
+                        The map is not available (@mapMessage).<br />
                         Locations can still be added with latitude and longitude.
                     </div>
                 }
@@ -114,7 +114,7 @@
         else
         {
             <div class="alert alert-warning small py-2">
-                <i class="bi bi-exclamation-circle-fill"></i> Google Maps is not available. Enter latitude and longitude manually.
+                <i class="bi bi-exclamation-circle-fill"></i> The map is not available. Enter latitude and longitude manually.
             </div>
         }
 
@@ -158,7 +158,7 @@
     private MapsConfig maps = new();
     private bool mapAvailable;     // big map of all locations
     private bool pickerAvailable;  // small map in the modal
-    private string mapMessage = "no API key is set";
+    private string mapMessage = "check the internet connection";
     private bool markersNeedRender;
     private bool pickerNeedsInit;
     private readonly string mapId = "locations-map-" + Guid.NewGuid().ToString("N")[..8];
@@ -184,8 +184,8 @@
         {
             maps = new();
         }
-        mapAvailable = maps.HasKey;
-        pickerAvailable = maps.HasKey;
+        mapAvailable = true; // Google Maps if a key works, else OpenStreetMap
+        pickerAvailable = true;
 
         await LoadAsync();
     }
@@ -278,7 +278,7 @@
     {
         mapAvailable = false;
         pickerAvailable = false;
-        mapMessage = "the API key was rejected by Google";
+        mapMessage = "the map could not be loaded";
         await InvokeAsync(StateHasChanged);
     }
 
@@ -310,7 +310,7 @@
     {
         showModal = false;
         await TryJsAsync("adMaps.dispose", pickerId);
-        if (maps.HasKey && mapAvailable) pickerAvailable = true;
+        if (mapAvailable) pickerAvailable = true;
     }
 
     private async Task SaveAsync()

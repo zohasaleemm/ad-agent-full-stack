@@ -115,7 +115,7 @@ else
                             <i class="bi bi-geo-alt fs-1 d-block mb-2 text-danger"></i>
                             <div class="fw-semibold">@campaign.Location.Label</div>
                             <div class="small">@campaign.Location.Latitude.ToString("0.000000"), @campaign.Location.Longitude.ToString("0.000000")</div>
-                            <div class="small mt-2">Google Maps is not available, so the map cannot be shown.</div>
+                            <div class="small mt-2">The map could not be loaded.</div>
                         </div>
                     }
                     else
@@ -320,7 +320,7 @@ else
                 {
                     maps = new();
                 }
-                mapAvailable = maps.HasKey;
+                mapAvailable = true; // Google Maps if a key works, else OpenStreetMap
                 mapNeedsRender = mapAvailable;
             }
         }

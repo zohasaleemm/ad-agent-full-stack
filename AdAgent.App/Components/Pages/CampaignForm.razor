@@ -152,7 +152,7 @@ else
                             {
                                 <div class="alert alert-warning small py-2">
                                     <i class="bi bi-exclamation-circle-fill"></i>
-                                    Google Maps is not available (@mapMessage). Enter the location details manually.
+                                    The map is not available (@mapMessage). Enter the location details manually.
                                 </div>
                             }
 
@@ -206,7 +206,7 @@ else
     private List<LocationDto> locations = new();
     private MapsConfig maps = new();
     private bool mapAvailable;
-    private string mapMessage = "no API key is set";
+    private string mapMessage = "check the internet connection";
     private bool pickerNeedsInit;
     private readonly string pickerId = "campaign-picker-" + Guid.NewGuid().ToString("N")[..8];
     private DotNetObjectReference<CampaignForm>? selfRef;
@@ -233,7 +233,7 @@ else
             {
                 maps = new(); // no key -> manual fallback
             }
-            mapAvailable = maps.HasKey;
+            mapAvailable = true; // Google Maps if a key works, else OpenStreetMap
 
             if (IsEdit)
             {
@@ -329,7 +329,7 @@ else
     public async Task OnMapFailed()
     {
         mapAvailable = false;
-        mapMessage = "the API key was rejected by Google";
+        mapMessage = "the map could not be loaded";
         await InvokeAsync(StateHasChanged);
     }
 
